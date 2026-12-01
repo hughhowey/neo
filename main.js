@@ -714,12 +714,28 @@ function checkLibraryWritable() {
 // Later on (the protection switched on mid-session), a refused save says so
 // once. The words stay on the page; NEO saves them as soon as it may.
 let blockedShown = false;
+// A refusal is said only once it lasts: a file a sync app held for a moment
+// (Dropbox, #474) is saved on the next try, and the writer never needs to
+// hear of it. A write that goes through in the meantime clears it.
+let blockedSince = 0;
+// longer than the window's 20-second save tick, so the words are tried again first
+let BLOCKED_GRACE = 25000; // (a test shortens it)
 function reportBlockedWrite(err) {
   if (blockedShown || !isBlockedWrite(err)) return;
   // the library's own files only (an export to a protected folder is the
   // export's business)
   const rel = err.path ? path.relative(LIBRARY_DIR, err.path) : '..';
   if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+  if (!blockedSince) {
+    blockedSince = Date.now();
+    const timer = setTimeout(() => { if (blockedSince) showBlockedWrite(err); }, BLOCKED_GRACE);
+    if (timer.unref) timer.unref();
+    return;
+  }
+  if (Date.now() - blockedSince >= BLOCKED_GRACE) showBlockedWrite(err);
+}
+function showBlockedWrite(err) {
+  if (blockedShown) return;
   blockedShown = true;
   const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
   const opts = {
@@ -821,19 +837,23 @@ function writeCatalog() {
 // glance never reaches the writer as "NEO can't save". A folder that really
 // refuses writes still fails, and is still explained.
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-function renameIntoPlace(from, to) {
+// On Windows a sync app (Dropbox, OneDrive) or an antivirus can hold a file
+// for a moment while it reads it: the step is tried again for a second or so
+// before it counts as refused (#474)
+function retryHeld(step) {
   for (let wait = 5; ; wait *= 2) {
-    try { return fs.renameSync(from, to); } catch (err) {
-      if (process.platform !== 'win32' || wait > 320 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+    try { return step(); } catch (err) {
+      if (process.platform !== 'win32' || wait > 640 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
       sleepSync(wait);
     }
   }
 }
+function renameIntoPlace(from, to) { return retryHeld(() => fs.renameSync(from, to)); }
 
 function writeFileDurable(file, data) {
   const tmp = file + '.tmp';
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-  const fd = fs.openSync(tmp, 'w');
+  const fd = retryHeld(() => fs.openSync(tmp, 'w'));
   try {
     // a write can take less than it was given; keep going until every byte
     // is down, and never swap in a file that's only partly written
@@ -847,6 +867,7 @@ function writeFileDurable(file, data) {
     fs.closeSync(fd);
   }
   renameIntoPlace(tmp, file);
+  if (blockedSince && insideFolder(file, LIBRARY_DIR)) blockedSince = 0; // the library takes writes again
   // the swap itself, on systems that let a folder be pushed too
   if (process.platform !== 'win32') {
     try { const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch { /* fine */ }
