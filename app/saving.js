@@ -520,19 +520,58 @@ async function thinSnapshots(neo, bookId, snaps, now) {
   if (snaps.uncertain) return; // see loadSnaps
   for (const gone of snapsToThin(snaps, now)) {
     const i = snaps.findIndex((s) => s.name === gone);
-    const next = snaps[i + 1];
-    if (i < 0 || !next) continue;
-    for (const f of snaps[i].files) {
-      if (!f.endsWith('.html') || next.files.has(f)) continue;
-      const text = await neo.snapshotRead(bookId, snaps[i].name, f);
-      if ((await neo.snapshotWrite(bookId, next.name, f, text)) === false) { next.files.add(f); continue; } // already there: its own
-      const copy = await neo.snapshotRead(bookId, next.name, f);
-      if (copy !== text) throw new Error(`snapshot thinning: ${f} did not copy to ${next.name} intact`);
-      next.files.add(f);
-    }
+    if (i < 0 || !snaps[i + 1]) continue;
+    await handSnapshotOn(neo, bookId, snaps, i);
     await neo.snapshotRemove(bookId, gone);
     snaps.splice(i, 1);
   }
+}
+// snaps[i]'s chapters, copied into the next snapshot where it lacks them
+async function handSnapshotOn(neo, bookId, snaps, i) {
+  const next = snaps[i + 1];
+  if (!next) return; // the newest: no later snapshot reads from it
+  for (const f of snaps[i].files) {
+    if (!f.endsWith('.html') || next.files.has(f)) continue;
+    const text = await neo.snapshotRead(bookId, snaps[i].name, f);
+    if ((await neo.snapshotWrite(bookId, next.name, f, text)) === false) { next.files.add(f); continue; } // already there: its own
+    const copy = await neo.snapshotRead(bookId, next.name, f);
+    if (copy !== text) throw new Error(`snapshot thinning: ${f} did not copy to ${next.name} intact`);
+    next.files.add(f);
+  }
+}
+// One snapshot the writer deletes (#581): its chapters go on to the next one
+// first, as thinning does, so every later snapshot still reads whole; then it
+// goes to the system trash. Not while the order is uncertain (see loadSnaps).
+async function deleteOneSnapshot(neo, bookId, snaps, name) {
+  if (snaps.uncertain) throw new Error('snapshot order uncertain');
+  const i = snaps.findIndex((s) => s.name === name);
+  if (i < 0) return false;
+  await handSnapshotOn(neo, bookId, snaps, i);
+  await (neo.snapshotTrash || neo.snapshotRemove)(bookId, name);
+  snaps.splice(i, 1);
+  return true;
+}
+async function askDeleteSnapshot(name) {
+  if (!book) return;
+  const bookId = book.id;
+  const bin = navigator.platform.toLowerCase().includes('win') ? t('Moves it to the Recycle Bin. Your book as it is now doesn’t change.')
+    : t('Moves it to the Trash. Your book as it is now doesn’t change.');
+  const choice = await optionModal(t('Delete this snapshot?'), null,
+    [{ label: t('Delete Snapshot'), desc: bin, danger: true, value: 'delete' }]);
+  if (choice !== 'delete' || !book || book.id !== bookId) return;
+  const run = async () => deleteOneSnapshot(window.neo, bookId, await loadSnaps(bookId, true), name);
+  const p = snapChain.catch(() => {}).then(run);
+  snapChain = p;
+  try {
+    await p;
+  } catch (err) {
+    logSnap(err);
+    toast(t('NEO couldn’t delete that snapshot.'), 4000);
+    return;
+  }
+  if (!book || book.id !== bookId) return;
+  if (snapShown && snapShown.name === name) showDarlingsAgain();
+  else renderSnapList();
 }
 // where a chapter's text at snapshots[i] is: the newest snapshot at or
 // before it holding the file (snapshots oldest first, each with `files`)
@@ -830,6 +869,15 @@ async function renderSnapList() {
     const on = snapShown && snapShown.name === s.name;
     const b = item(s.kind === SNAP_KEPT ? 'snap-k' : 'snap-a', when, snapWhy(s.kind) + ' · ' + what, on, () => showSnapshot(s.name));
     b.title = t('{n} words', { n: s.words });
+    // right-click (or Delete on the focused one) takes a snapshot away (#581)
+    b.addEventListener('contextmenu', async (e) => {
+      e.preventDefault();
+      const pick = await popMenu(e.clientX, e.clientY, [{ label: t('Delete Snapshot…'), value: 'delete', danger: true }], { from: b });
+      if (pick === 'delete') askDeleteSnapshot(s.name);
+    });
+    b.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); askDeleteSnapshot(s.name); }
+    });
     if (on && snapShown.diff) {
       // the chapters that differ from today, to jump to
       const sub = document.createElement('div');

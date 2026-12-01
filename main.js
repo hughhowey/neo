@@ -1380,6 +1380,16 @@ ipcMain.handle('snapshot:write', (_e, bookId, name, file, text) => {
   writeFileDurable(target, text);
   return true;
 });
+// a snapshot the writer deletes goes to the system trash, where it can be
+// recovered (#581); NEO's own thinning (snapshot:remove) removes outright.
+// A trash that fails throws, and the folder stays.
+ipcMain.handle('snapshot:trash', async (_e, bookId, name) => {
+  const dir = snapshotDir(bookId, name);
+  if (!fs.existsSync(dir)) return true;
+  const { shell } = require('electron');
+  await shell.trashItem(dir);
+  return true;
+});
 ipcMain.handle('snapshot:remove', (_e, bookId, name) => {
   try { fs.rmSync(snapshotDir(bookId, name), { recursive: true, force: true }); } catch (err) { logError('snapshot remove', err); }
   return true;
