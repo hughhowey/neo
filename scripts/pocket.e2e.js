@@ -173,6 +173,36 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('a long press on the shelf\'s + offers New Script, and it makes a script (#504)', async () => {
+      await js(`backToShelf()`);
+      await until(`!document.getElementById('bookshelf-view').hidden && !!document.querySelector('.new-book')`, 'the shelf');
+      await tick(300);
+      const before = await js(`library.shelves[0].bookIds.length`);
+      // a finger held on the +; Android also sends its own contextmenu while
+      // the finger is down, so that comes too
+      await js(`(() => {
+        const plus = document.querySelector('.new-book');
+        const r = plus.getBoundingClientRect();
+        const at = { identifier: 1, target: plus, clientX: r.x + 10, clientY: r.y + 10 };
+        plus.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [new Touch(at)], changedTouches: [new Touch(at)] }));
+        setTimeout(() => plus.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.clientX, clientY: at.clientY })), 500);
+        setTimeout(() => {
+          plus.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: [new Touch(at)] }));
+          plus.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        }, 700);
+      })()`);
+      await tick(1000);
+      assert.equal(await js(`document.querySelectorAll('.pop-menu').length`), 1, 'one menu');
+      assert.equal(await js(`library.shelves[0].bookIds.length`), before, 'the press made no book by itself');
+      const items = await js(`[...document.querySelectorAll('.pop-menu button')].map((b) => b.textContent)`);
+      assert.deepEqual(items, ['New Book', 'New Script']);
+      await js(`[...document.querySelectorAll('.pop-menu button')].find((b) => b.textContent === 'New Script').click()`);
+      await until(`!document.getElementById('editor-view').hidden`, 'the new script');
+      assert.equal(await js(`isScript()`), true);
+      assert.equal(await js(`library.shelves[0].bookIds.length`), before + 1);
+      assert.deepEqual(errors, []);
+    });
+
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });
