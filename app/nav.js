@@ -247,6 +247,34 @@ $('#nav-add').onclick = () => {
   focusChapter(createChapterAt(storyEnd()));
 };
 
+// Where the Chapters pane was scrolled, per book and per device, so a long
+// book opens with the pane where the writer left it (#587)
+const NAV_SCROLL_KEY = 'neo.navScroll';
+function navScrolls() {
+  try { const v = JSON.parse(localStorage.getItem(NAV_SCROLL_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+let navScrollTimer = null;
+let navScrollBook = null;
+function restoreNavScroll() {
+  if (!book) return;
+  navScrollBook = book.id;
+  $('#nav-pane').scrollTop = navScrolls()[book.id] || 0;
+}
+$('#nav-pane').addEventListener('scroll', () => {
+  if (!book || navScrollBook !== book.id) return;
+  const id = book.id;
+  const top = Math.round($('#nav-pane').scrollTop);
+  clearTimeout(navScrollTimer);
+  navScrollTimer = setTimeout(() => {
+    const all = navScrolls();
+    delete all[id];
+    if (top > 0) all[id] = top;
+    const ids = Object.keys(all);
+    for (const old of ids.slice(0, Math.max(0, ids.length - 60))) delete all[old]; // the last 60 books
+    try { localStorage.setItem(NAV_SCROLL_KEY, JSON.stringify(all)); } catch { /* storage can be off */ }
+  }, 300);
+}, { passive: true });
+
 // drop target for chapter reordering, with a gold line showing the landing spot
 const navList = $('#nav-list');
 // the + on the seam nearest the pointer, when it's near one (the pane
