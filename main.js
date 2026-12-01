@@ -280,7 +280,8 @@ async function moveLibraryAndClose(win, from, to) {
       type: 'warning',
       message: t('Your books weren’t moved'),
       detail: (err && err.code === 'ECLOUD'
-        ? t('iCloud is still bringing NEO Pocket’s books to this Mac. Try again in a minute.')
+        ? t('iCloud is still bringing NEO Pocket’s books to this Mac. Try again in a minute.') + '\n\n' +
+          t('If this keeps happening: in Finder, open iCloud Drive, right-click the NEO Pocket folder and choose Download Now. Once it has come down, try again.')
         : String((err && err.message) || err)) + '\n\n' + t('Nothing was changed. Your books are still in:\n{dir}', { dir: from }),
       buttons: [t('OK')]
     });
@@ -917,6 +918,7 @@ function cloudError(file) {
 // asks iCloud to bring files down, in the background: each file once at a
 // time, a few asks at once however many there are
 const cloudAsked = new Set();
+const CLOUD_READ_WAIT = 120000;
 const cloudQueue = [];
 let cloudAsking = 0;
 function requestDownload(files) {
@@ -928,10 +930,23 @@ function requestDownload(files) {
   while (cloudAsking < 4 && cloudQueue.length) {
     const f = cloudQueue.shift();
     cloudAsking++;
-    const done = () => { cloudAsking--; cloudAsked.delete(f); requestDownload([]); };
+    let finished = false;
+    const done = () => { if (finished) return; finished = true; cloudAsking--; cloudAsked.delete(f); requestDownload([]); };
+    // brctl can't always start a download (it does nothing on some Macs,
+    // #586). Reading the file makes macOS fetch it, so a small process of
+    // its own reads it: only that process waits on iCloud, never NEO.
+    const read = () => {
+      if (!isCloudOnly(f)) return done();
+      let child;
+      try { child = require('child_process').spawn('/bin/cat', [f], { stdio: 'ignore' }); } catch { return done(); }
+      const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } done(); }, CLOUD_READ_WAIT);
+      if (timer.unref) timer.unref();
+      child.on('exit', () => { clearTimeout(timer); done(); });
+      child.on('error', () => { clearTimeout(timer); done(); });
+    };
     try {
-      require('child_process').execFile('/usr/bin/brctl', ['download', f], { timeout: 60000 }, done);
-    } catch { done(); }
+      require('child_process').execFile('/usr/bin/brctl', ['download', f], { timeout: 60000 }, read);
+    } catch { read(); }
   }
 }
 // null when every file is here (the caller goes on at once, as always);
