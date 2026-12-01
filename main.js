@@ -531,9 +531,104 @@ function useLibraryDir(dir) {
 // back). Asked once: Try Again once it's there, Choose Folder…, or Continue
 // with the default folder for this session only; the choice stays saved.
 function isDir(dir) { try { return fs.statSync(dir).isDirectory(); } catch { return false; } }
+// What is at a path: 'yes', 'no' (nothing there), or 'blocked' (something may
+// be there, but NEO isn't allowed to look: macOS can close Documents to an
+// app after a system update until the writer lets it back in, #594)
+function pathState(p) {
+  try { fs.statSync(p); return 'yes'; } catch (err) { return isMissingFolder(err) ? 'no' : 'blocked'; }
+}
+// A library folder: 'library' (books or library.json there), 'empty',
+// 'none' (no folder) or 'blocked' (can't be looked into)
+function libraryFolderState(dir) {
+  const file = pathState(path.join(dir, 'library.json'));
+  if (file === 'yes') return 'library';
+  if (file === 'blocked') return 'blocked';
+  try {
+    const names = fs.readdirSync(dir);
+    return names.some((d) => d.startsWith('book-') || d.startsWith('library.json')) ? 'library' : 'empty';
+  } catch (err) {
+    return isMissingFolder(err) ? 'none' : 'blocked';
+  }
+}
+function bookCount(dir) {
+  try { return fs.readdirSync(dir).filter((d) => d.startsWith('book-') && isDir(path.join(dir, d))).length; } catch { return 0; }
+}
+const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders';
+// A library NEO can't look into is asked about, never replaced: the books
+// are still there. Returns the folder to use (the same one once it opens,
+// or one the writer picks), or null to quit.
+function askLibraryBlocked(dir) {
+  while (pathState(dir) === 'blocked' || libraryFolderState(dir) === 'blocked') {
+    const mac = process.platform === 'darwin';
+    const buttons = mac
+      ? [t('Try Again'), t('Open Privacy Settings'), t('Choose Folder…'), t('Quit')]
+      : [t('Try Again'), t('Choose Folder…'), t('Quit')];
+    const r = dialog.showMessageBoxSync({
+      type: 'warning',
+      message: t('NEO can\'t open your library'),
+      detail: t('Your books are still in:\n{dir}', { dir }) + '\n\n' + (mac
+        ? t('macOS isn\'t letting NEO look in that folder, which can happen after a macOS update. In System Settings → Privacy & Security → Files & Folders, turn on Documents for NEO, then press Try Again.')
+        : t('NEO isn\'t allowed to look in that folder. Check that NEO may open it, then press Try Again.')),
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1
+    });
+    const pick = buttons[r];
+    if (pick === t('Quit')) return null;
+    if (pick === t('Open Privacy Settings')) {
+      try { require('electron').shell.openExternal(PRIVACY_SETTINGS).catch(() => {}); } catch { /* the words say where */ }
+    } else if (pick === t('Choose Folder…')) {
+      const picked = dialog.showOpenDialogSync({
+        title: t('Choose a folder for your NEO library'),
+        defaultPath: os.homedir(),
+        properties: ['openDirectory', 'createDirectory']
+      });
+      if (picked && picked[0]) { useLibraryDir(picked[0]); return picked[0]; }
+    }
+  }
+  return dir;
+}
+// A library that moved beside Documents by itself while Documents was closed
+// to NEO (#594: older NEOs then started a fresh, empty one, and kept it),
+// with the writer's books back in reach in Documents: asked once per folder.
+function offerDocumentsLibrary() {
+  const settings = readSettings();
+  if (!settings.libraryDir || settings.keepLibraryDir === settings.libraryDir) return;
+  if (path.resolve(LIBRARY_DIR) !== path.resolve(settings.libraryDir)) return;
+  const docs = path.join(app.getPath('documents'), 'NEO Library');
+  if (path.resolve(docs) === path.resolve(LIBRARY_DIR)) return;
+  if (pathState(path.join(docs, 'library.json')) !== 'yes') return;
+  const here = bookCount(LIBRARY_DIR);
+  const there = bookCount(docs);
+  // only a library NEO put beside Documents itself, or one with no books yet
+  const ownSpot = path.resolve(LIBRARY_DIR) === path.resolve(path.join(app.getPath('home'), 'NEO Library'));
+  if (there <= here || (here > 0 && !ownSpot)) return;
+  const r = dialog.showMessageBoxSync({
+    type: 'question',
+    message: t('Your books are in your Documents folder'),
+    detail: t('NEO has been using:\n{dir}\n\nYour library with {n} books is in:\n{docs}', { dir: LIBRARY_DIR, n: there, docs }),
+    buttons: [t('Open My Books'), t('Stay Here')],
+    defaultId: 0,
+    cancelId: 1
+  });
+  if (r === 0) {
+    delete settings.libraryDir;
+    delete settings.keepLibraryDir;
+    LIBRARY_DIR = docs;
+    LIBRARY_FILE = path.join(LIBRARY_DIR, 'library.json');
+  } else {
+    settings.keepLibraryDir = settings.libraryDir;
+  }
+  try { writeSettings(settings); } catch (err) { logError('settings', err); }
+}
 function awaitChosenLibrary(chosen) {
   const fallback = path.join(app.getPath('documents'), 'NEO Library');
   while (!isDir(chosen)) {
+    if (pathState(chosen) === 'blocked') {
+      const dir = askLibraryBlocked(chosen);
+      if (!dir) { libraryQuit = true; return chosen; }
+      return dir;
+    }
     const r = dialog.showMessageBoxSync({
       type: 'warning',
       message: t('NEO can\'t save in your library folder'),
@@ -569,11 +664,19 @@ function announceLibraryFallback() {
 }
 // At startup, before any window: a library that can't be written is said
 // plainly, once, with a way out — not a hiccup at "Start writing"
+let libraryQuit = false;
 function checkLibraryWritable() {
   // (only where it can happen: on Windows, and anywhere before a first
   // library exists; a synced library elsewhere isn't sent a test file
   // every launch)
-  if (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE)) return;
+  if (libraryQuit || (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE))) return;
+  // A library NEO isn't allowed to look into is not a missing one (#594).
+  // Starting a fresh library beside it would look as if every book had gone.
+  if (libraryFolderState(LIBRARY_DIR) === 'blocked') {
+    const dir = askLibraryBlocked(LIBRARY_DIR);
+    if (!dir) { libraryQuit = true; return; }
+    if (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE)) return;
+  }
   // A first library that Documents can't hold goes beside it. Never when a
   // library already lives here or the writer picked this folder: their books
   // stay where they are, and the question below is theirs to answer.
@@ -3658,6 +3761,8 @@ app.whenReady().then(() => {
 
     try { initLanguage(); } catch (err) { logError('language', err); }
     try { checkLibraryWritable(); } catch (err) { logError('library check', err); }
+    if (libraryQuit) { app.exit(0); return; }
+    try { offerDocumentsLibrary(); } catch (err) { logError('library offer', err); }
     try { ensureLibrary(); } catch (err) { logError('library', err); }
     createWindow();
     try { announceLibraryFallback(); } catch (err) { logError('library notice', err); }
