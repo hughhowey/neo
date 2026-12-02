@@ -1175,7 +1175,7 @@ test('the Darlings tab: Watch from Here in a snapshot’s band and its right-cli
     for (let i = 0; i < 50 && !items; i++) await new Promise((r) => setTimeout(r, 20));
     return items;
   })()`);
-  assert.deepEqual(menu, [{ label: 'Show This Snapshot', disabled: false }, { label: 'Watch from Here', disabled: false }]);
+  assert.deepEqual(menu, [{ label: 'Show This Snapshot', disabled: false }, { label: 'Watch from Here', disabled: false }, { label: 'Delete Snapshot…', disabled: false }]);
   await js('showDarlingsAgain()');
   // a book with no snapshots
   await js(`addImportedBooks([{ name: 'No Snaps', chapters: [{ title: 'Only', paras: [{ text: 'Still.' }] }] }], library.shelves[0])`);

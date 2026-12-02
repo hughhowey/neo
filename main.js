@@ -291,7 +291,8 @@ async function moveLibraryAndClose(win, from, to) {
       type: 'warning',
       message: t('Your books weren’t moved'),
       detail: (err && err.code === 'ECLOUD'
-        ? t('iCloud is still bringing NEO Pocket’s books to this Mac. Try again in a minute.')
+        ? t('iCloud is still bringing NEO Pocket’s books to this Mac. Try again in a minute.') + '\n\n' +
+          t('If this keeps happening: in Finder, open iCloud Drive, right-click the NEO Pocket folder and choose Download Now. Once it has come down, try again.')
         : String((err && err.message) || err)) + '\n\n' + t('Nothing was changed. Your books are still in:\n{dir}', { dir: from }),
       buttons: [t('OK')]
     });
@@ -542,9 +543,104 @@ function useLibraryDir(dir) {
 // back). Asked once: Try Again once it's there, Choose Folder…, or Continue
 // with the default folder for this session only; the choice stays saved.
 function isDir(dir) { try { return fs.statSync(dir).isDirectory(); } catch { return false; } }
+// What is at a path: 'yes', 'no' (nothing there), or 'blocked' (something may
+// be there, but NEO isn't allowed to look: macOS can close Documents to an
+// app after a system update until the writer lets it back in, #594)
+function pathState(p) {
+  try { fs.statSync(p); return 'yes'; } catch (err) { return isMissingFolder(err) ? 'no' : 'blocked'; }
+}
+// A library folder: 'library' (books or library.json there), 'empty',
+// 'none' (no folder) or 'blocked' (can't be looked into)
+function libraryFolderState(dir) {
+  const file = pathState(path.join(dir, 'library.json'));
+  if (file === 'yes') return 'library';
+  if (file === 'blocked') return 'blocked';
+  try {
+    const names = fs.readdirSync(dir);
+    return names.some((d) => d.startsWith('book-') || d.startsWith('library.json')) ? 'library' : 'empty';
+  } catch (err) {
+    return isMissingFolder(err) ? 'none' : 'blocked';
+  }
+}
+function bookCount(dir) {
+  try { return fs.readdirSync(dir).filter((d) => d.startsWith('book-') && isDir(path.join(dir, d))).length; } catch { return 0; }
+}
+const PRIVACY_SETTINGS = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders';
+// A library NEO can't look into is asked about, never replaced: the books
+// are still there. Returns the folder to use (the same one once it opens,
+// or one the writer picks), or null to quit.
+function askLibraryBlocked(dir) {
+  while (pathState(dir) === 'blocked' || libraryFolderState(dir) === 'blocked') {
+    const mac = process.platform === 'darwin';
+    const buttons = mac
+      ? [t('Try Again'), t('Open Privacy Settings'), t('Choose Folder…'), t('Quit')]
+      : [t('Try Again'), t('Choose Folder…'), t('Quit')];
+    const r = dialog.showMessageBoxSync({
+      type: 'warning',
+      message: t('NEO can\'t open your library'),
+      detail: t('Your books are still in:\n{dir}', { dir }) + '\n\n' + (mac
+        ? t('macOS isn\'t letting NEO look in that folder, which can happen after a macOS update. In System Settings → Privacy & Security → Files & Folders, turn on Documents for NEO, then press Try Again.')
+        : t('NEO isn\'t allowed to look in that folder. Check that NEO may open it, then press Try Again.')),
+      buttons,
+      defaultId: 0,
+      cancelId: buttons.length - 1
+    });
+    const pick = buttons[r];
+    if (pick === t('Quit')) return null;
+    if (pick === t('Open Privacy Settings')) {
+      try { require('electron').shell.openExternal(PRIVACY_SETTINGS).catch(() => {}); } catch { /* the words say where */ }
+    } else if (pick === t('Choose Folder…')) {
+      const picked = dialog.showOpenDialogSync({
+        title: t('Choose a folder for your NEO library'),
+        defaultPath: os.homedir(),
+        properties: ['openDirectory', 'createDirectory']
+      });
+      if (picked && picked[0]) { useLibraryDir(picked[0]); return picked[0]; }
+    }
+  }
+  return dir;
+}
+// A library that moved beside Documents by itself while Documents was closed
+// to NEO (#594: older NEOs then started a fresh, empty one, and kept it),
+// with the writer's books back in reach in Documents: asked once per folder.
+function offerDocumentsLibrary() {
+  const settings = readSettings();
+  if (!settings.libraryDir || settings.keepLibraryDir === settings.libraryDir) return;
+  if (path.resolve(LIBRARY_DIR) !== path.resolve(settings.libraryDir)) return;
+  const docs = path.join(app.getPath('documents'), 'NEO Library');
+  if (path.resolve(docs) === path.resolve(LIBRARY_DIR)) return;
+  if (pathState(path.join(docs, 'library.json')) !== 'yes') return;
+  const here = bookCount(LIBRARY_DIR);
+  const there = bookCount(docs);
+  // only a library NEO put beside Documents itself, or one with no books yet
+  const ownSpot = path.resolve(LIBRARY_DIR) === path.resolve(path.join(app.getPath('home'), 'NEO Library'));
+  if (there <= here || (here > 0 && !ownSpot)) return;
+  const r = dialog.showMessageBoxSync({
+    type: 'question',
+    message: t('Your books are in your Documents folder'),
+    detail: t('NEO has been using:\n{dir}\n\nYour library with {n} books is in:\n{docs}', { dir: LIBRARY_DIR, n: there, docs }),
+    buttons: [t('Open My Books'), t('Stay Here')],
+    defaultId: 0,
+    cancelId: 1
+  });
+  if (r === 0) {
+    delete settings.libraryDir;
+    delete settings.keepLibraryDir;
+    LIBRARY_DIR = docs;
+    LIBRARY_FILE = path.join(LIBRARY_DIR, 'library.json');
+  } else {
+    settings.keepLibraryDir = settings.libraryDir;
+  }
+  try { writeSettings(settings); } catch (err) { logError('settings', err); }
+}
 function awaitChosenLibrary(chosen) {
   const fallback = path.join(app.getPath('documents'), 'NEO Library');
   while (!isDir(chosen)) {
+    if (pathState(chosen) === 'blocked') {
+      const dir = askLibraryBlocked(chosen);
+      if (!dir) { libraryQuit = true; return chosen; }
+      return dir;
+    }
     const r = dialog.showMessageBoxSync({
       type: 'warning',
       message: t('NEO can\'t save in your library folder'),
@@ -580,11 +676,19 @@ function announceLibraryFallback() {
 }
 // At startup, before any window: a library that can't be written is said
 // plainly, once, with a way out — not a hiccup at "Start writing"
+let libraryQuit = false;
 function checkLibraryWritable() {
   // (only where it can happen: on Windows, and anywhere before a first
   // library exists; a synced library elsewhere isn't sent a test file
   // every launch)
-  if (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE)) return;
+  if (libraryQuit || (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE))) return;
+  // A library NEO isn't allowed to look into is not a missing one (#594).
+  // Starting a fresh library beside it would look as if every book had gone.
+  if (libraryFolderState(LIBRARY_DIR) === 'blocked') {
+    const dir = askLibraryBlocked(LIBRARY_DIR);
+    if (!dir) { libraryQuit = true; return; }
+    if (process.platform !== 'win32' && fs.existsSync(LIBRARY_FILE)) return;
+  }
   // A first library that Documents can't hold goes beside it. Never when a
   // library already lives here or the writer picked this folder: their books
   // stay where they are, and the question below is theirs to answer.
@@ -621,12 +725,28 @@ function checkLibraryWritable() {
 // Later on (the protection switched on mid-session), a refused save says so
 // once. The words stay on the page; NEO saves them as soon as it may.
 let blockedShown = false;
+// A refusal is said only once it lasts: a file a sync app held for a moment
+// (Dropbox, #474) is saved on the next try, and the writer never needs to
+// hear of it. A write that goes through in the meantime clears it.
+let blockedSince = 0;
+// longer than the window's 20-second save tick, so the words are tried again first
+let BLOCKED_GRACE = 25000; // (a test shortens it)
 function reportBlockedWrite(err) {
   if (blockedShown || !isBlockedWrite(err)) return;
   // the library's own files only (an export to a protected folder is the
   // export's business)
   const rel = err.path ? path.relative(LIBRARY_DIR, err.path) : '..';
   if (rel.startsWith('..') || path.isAbsolute(rel)) return;
+  if (!blockedSince) {
+    blockedSince = Date.now();
+    const timer = setTimeout(() => { if (blockedSince) showBlockedWrite(err); }, BLOCKED_GRACE);
+    if (timer.unref) timer.unref();
+    return;
+  }
+  if (Date.now() - blockedSince >= BLOCKED_GRACE) showBlockedWrite(err);
+}
+function showBlockedWrite(err) {
+  if (blockedShown) return;
   blockedShown = true;
   const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
   const opts = {
@@ -728,19 +848,23 @@ function writeCatalog() {
 // glance never reaches the writer as "NEO can't save". A folder that really
 // refuses writes still fails, and is still explained.
 const sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-function renameIntoPlace(from, to) {
+// On Windows a sync app (Dropbox, OneDrive) or an antivirus can hold a file
+// for a moment while it reads it: the step is tried again for a second or so
+// before it counts as refused (#474)
+function retryHeld(step) {
   for (let wait = 5; ; wait *= 2) {
-    try { return fs.renameSync(from, to); } catch (err) {
-      if (process.platform !== 'win32' || wait > 320 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
+    try { return step(); } catch (err) {
+      if (process.platform !== 'win32' || wait > 640 || !['EPERM', 'EACCES', 'EBUSY'].includes(err.code)) throw err;
       sleepSync(wait);
     }
   }
 }
+function renameIntoPlace(from, to) { return retryHeld(() => fs.renameSync(from, to)); }
 
 function writeFileDurable(file, data) {
   const tmp = file + '.tmp';
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data);
-  const fd = fs.openSync(tmp, 'w');
+  const fd = retryHeld(() => fs.openSync(tmp, 'w'));
   try {
     // a write can take less than it was given; keep going until every byte
     // is down, and never swap in a file that's only partly written
@@ -754,6 +878,7 @@ function writeFileDurable(file, data) {
     fs.closeSync(fd);
   }
   renameIntoPlace(tmp, file);
+  if (blockedSince && insideFolder(file, LIBRARY_DIR)) blockedSince = 0; // the library takes writes again
   // the swap itself, on systems that let a folder be pushed too
   if (process.platform !== 'win32') {
     try { const d = fs.openSync(path.dirname(file), 'r'); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch { /* fine */ }
@@ -825,6 +950,7 @@ function cloudError(file) {
 // asks iCloud to bring files down, in the background: each file once at a
 // time, a few asks at once however many there are
 const cloudAsked = new Set();
+const CLOUD_READ_WAIT = 120000;
 const cloudQueue = [];
 let cloudAsking = 0;
 function requestDownload(files) {
@@ -836,10 +962,23 @@ function requestDownload(files) {
   while (cloudAsking < 4 && cloudQueue.length) {
     const f = cloudQueue.shift();
     cloudAsking++;
-    const done = () => { cloudAsking--; cloudAsked.delete(f); requestDownload([]); };
+    let finished = false;
+    const done = () => { if (finished) return; finished = true; cloudAsking--; cloudAsked.delete(f); requestDownload([]); };
+    // brctl can't always start a download (it does nothing on some Macs,
+    // #586). Reading the file makes macOS fetch it, so a small process of
+    // its own reads it: only that process waits on iCloud, never NEO.
+    const read = () => {
+      if (!isCloudOnly(f)) return done();
+      let child;
+      try { child = require('child_process').spawn('/bin/cat', [f], { stdio: 'ignore' }); } catch { return done(); }
+      const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } done(); }, CLOUD_READ_WAIT);
+      if (timer.unref) timer.unref();
+      child.on('exit', () => { clearTimeout(timer); done(); });
+      child.on('error', () => { clearTimeout(timer); done(); });
+    };
     try {
-      require('child_process').execFile('/usr/bin/brctl', ['download', f], { timeout: 60000 }, done);
-    } catch { done(); }
+      require('child_process').execFile('/usr/bin/brctl', ['download', f], { timeout: 60000 }, read);
+    } catch { read(); }
   }
 }
 // null when every file is here (the caller goes on at once, as always);
@@ -1381,6 +1520,16 @@ ipcMain.handle('snapshot:write', (_e, bookId, name, file, text) => {
   if (fs.existsSync(target)) return false; // written once
   fs.mkdirSync(path.dirname(target), { recursive: true });
   writeFileDurable(target, text);
+  return true;
+});
+// a snapshot the writer deletes goes to the system trash, where it can be
+// recovered (#581); NEO's own thinning (snapshot:remove) removes outright.
+// A trash that fails throws, and the folder stays.
+ipcMain.handle('snapshot:trash', async (_e, bookId, name) => {
+  const dir = snapshotDir(bookId, name);
+  if (!fs.existsSync(dir)) return true;
+  const { shell } = require('electron');
+  await shell.trashItem(dir);
   return true;
 });
 ipcMain.handle('snapshot:remove', (_e, bookId, name) => {
@@ -4465,6 +4614,8 @@ app.whenReady().then(() => {
 
     try { initLanguage(); } catch (err) { logError('language', err); }
     try { checkLibraryWritable(); } catch (err) { logError('library check', err); }
+    if (libraryQuit) { app.exit(0); return; }
+    try { offerDocumentsLibrary(); } catch (err) { logError('library offer', err); }
     try { ensureLibrary(); } catch (err) { logError('library', err); }
     createWindow();
     try { announceLibraryFallback(); } catch (err) { logError('library notice', err); }

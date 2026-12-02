@@ -66,6 +66,7 @@ async function openBook(bookId) {
   spEditorMode(); // a script, or a book
 
   renderChapters();
+  restoreNavScroll(); // the Chapters pane where it was left in this book (#587)
   wordsFromDisk(); // what the book holds is not today's writing (#345)
   renderStickies();
   takeConflictCopies(bookId); // what a sync program set aside while the book was closed
