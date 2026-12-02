@@ -189,6 +189,7 @@ The timestamp services in `test:proof`, `test:export` and `test:writing` are `sc
 - A note left in `history-notes/` becomes one tag, "Feedback · Draft Sleuth", with its note and `made.from` (unknown fields left out), the file byte for byte unchanged and nothing else written there; a second look makes no second tag; History shows "As given by …", the model and the chapter above it, and offers no Edit Note…; a chapter changed since gives `since`; pasted and plain notes; broken, oversized, misnamed, wrong-version and over-long files are skipped and stay; with recording off nothing is taken, and it is once recording is on; a book opened takes in what was left while it was closed, and a file tidied away loses its mark; Duplicate leaves `history-notes/` out. `test:history-notes`
 - With Record and Timestamp, a note taken in is sealed and stamped within seconds, not at the next hour. `test:proof`
 - Ctrl+S's snapshot is a tag "Snapshot · Taken by you", which can be named and removed, the snapshot staying. `test:history`, `test:recording`
+- A snapshot deleted on the Darlings tab (Delete Snapshot…, upstream 2.0.1): removing its tag afterwards doesn't say the snapshot is still there. `test:history`
 - The writer's day (ending at 4am: 1am and 3am the day before), and a day's first change taking one start-of-day snapshot. `test:history`
 - Tag This Moment… is dimmed, saying why, with recording off and from the shelf; Ctrl+S then tags nothing. `test:history`
 - A duplicated book has no recording/; the original keeps its history. `test:recording`
@@ -241,7 +242,7 @@ Each with no change the recorder didn't see, and every write replaying to its fi
 - A script restored from History comes back whole, with as many page breaks and (CONT'D)s as before. `test:writing`
 - Delete this book's history…: what goes (the tags, with their number; the timestamps) and what stays (the book, its snapshots); the phrase in any case, and in French the French phrase; yes: `recording/` and its mirror in the trash, the words and snapshots there, and what's written next is the first day. `test:writing`, `test:history`, `test:proof`, `test:recording`
 - Both folders put back from the trash (merged, as Windows puts a folder back): the old history plays again beside the new. `test:writing`
-- On the Darlings tab, Watch from Here in a snapshot's band and its right-click menu; with no snapshots, the hint mentions Writing History. `test:history`
+- On the Darlings tab, Watch from Here in a snapshot's band and its right-click menu (Show This Snapshot, Watch from Here, Delete Snapshot…); with no snapshots, the hint mentions Writing History. `test:history`, `snapshot-delete.e2e.js`
 
 ### Proof of when I wrote
 

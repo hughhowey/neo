@@ -1012,6 +1012,23 @@ test('a snapshot’s tag can be named, Watch from Here opens it, and removing it
   await waitFor('/The snapshot itself is still on the Darlings tab\\./.test($("#hint").textContent)');
   assert.ok((await neo.snapList()).some((s) => s.name === snap.name), 'the snapshot is still there');
   await neo.closeHistory();
+  // a snapshot deleted from the Darlings tab (#581): its tag removed later doesn't say it's there
+  await caretAt(await idx('Five'), 0, -1);
+  await type(' Gone.');
+  await tick(900);
+  const names = (await neo.snapList()).map((s) => s.name);
+  key('s', [neo.CTRL]);
+  await waitFor(`window.neo.snapshotList(book.id).then((l) => l.length > ${names.length})`);
+  const gone = (await neo.snapList()).find((s) => !names.includes(s.name));
+  await js(`loadSnaps(book.id, true).then((l) => deleteOneSnapshot(window.neo, book.id, l, ${JSON.stringify(gone.name)}))`);
+  assert.ok(!(await neo.snapList()).some((s) => s.name === gone.name), 'the snapshot is deleted');
+  await flush();
+  await neo.openHistory();
+  await waitFor('[...document.querySelectorAll(".hs-tag-item .hs-ch-name")].some((x) => x.textContent === "Snapshot · Taken by you")');
+  assert.ok(await neo.tagMenu('Snapshot · Taken by you', 'remove'));
+  await waitFor('/The moment itself is still in Writing History\\./.test($("#hint").textContent)');
+  assert.doesNotMatch(await js('$("#hint").textContent'), /Darlings tab/);
+  await neo.closeHistory();
 });
 
 test('Tag This Moment… is dimmed, and says why, with the book not open', async () => {

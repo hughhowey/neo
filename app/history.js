@@ -3427,8 +3427,14 @@ async function openHistory({ bookId = book && book.id, snapshot = null } = {}) {
           if (said && said.note !== (tg.note || '') && !writeTag(tg.label, tagMoment(tg), tg.made, tg.id, said.note || null)) toast(t('NEO couldn’t tag this moment.'));
         } else if (choice === 'remove') {
           if (!writeTag(false, tagMoment(tg), tg.made, tg.id)) toast(t('NEO couldn’t tag this moment.'));
-          // (a snapshot keeps its files: only its name in History goes)
-          else toast(tg.made && tg.made.snapshot ? t('The tag is gone from Writing History. The snapshot itself is still on the Darlings tab.') : t('The tag is gone. The moment itself is still in Writing History.'), 5000);
+          // (a snapshot keeps its files: only its name in History goes. One
+          // deleted from the Darlings tab since (#581) isn't said to be there.)
+          else if (!(tg.made && tg.made.snapshot)) toast(t('The tag is gone. The moment itself is still in Writing History.'), 5000);
+          else {
+            const list = await window.neo.snapshotList(bookId).catch(() => null);
+            const still = !list || list.some((x) => x.name === tg.made.snapshot);
+            toast(still ? t('The tag is gone from Writing History. The snapshot itself is still on the Darlings tab.') : t('The tag is gone. The moment itself is still in Writing History.'), 5000);
+          }
         }
       });
     }
