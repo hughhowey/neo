@@ -63,8 +63,9 @@ async function main() {
       item.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.x + 5, clientY: r.y + 5 }));
     })()`);
     await tick(150);
-    assert.deepEqual(await js(`[...document.querySelectorAll('.pop-menu button')].map((b) => b.textContent)`), ['Delete Snapshot…']);
-    await js(`document.querySelector('.pop-menu button').click()`);
+    // beside Show This Snapshot and Watch from Here (Writing History), Delete Snapshot… is last
+    assert.equal(await js(`[...document.querySelectorAll('.pop-menu button')].pop().textContent`), 'Delete Snapshot…');
+    await js(`[...document.querySelectorAll('.pop-menu button')].pop().click()`);
     await until(() => js(`!!document.querySelector('.fr-choice.danger')`));
     assert.match(await js(`document.querySelector('.fr-choice.danger').closest('.modal').innerText`), /Delete this snapshot\?/);
     await js(`document.querySelector('.fr-choice.danger').click()`);
