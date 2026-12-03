@@ -814,10 +814,30 @@ function smartKeys(e, body) {
   if (e.key === '"' || e.key === "'") {
     e.preventDefault();
     const double = e.key === '"';
-    const ch = typedQuote(e.key, prevChars(8), double ? bookQuotes(body) : null, double ? null : singleQuotes(body),
+    const ch = typedQuote(e.key, textBeforeCaret(range, 8), double ? bookQuotes(body) : null, double ? null : singleQuotes(body),
       (q, straight) => quoteIsOpen(range, q, straight));
     document.execCommand('insertText', false, ch);
   }
+}
+
+// The last n characters before the caret in its paragraph, across any
+// bold, italic or other inline element. The caret's own text node isn't
+// enough: just after </i> it sits at the start of a new one (or between
+// elements), and a quote typed there saw nothing before it, so it opened
+// where it should close: “<i>Really</i>“ and <i>Titanic</i>‘s. A line
+// break inside the paragraph counts as the start of a line.
+function textBeforeCaret(range, n) {
+  if (!range.collapsed) return '';
+  const start = range.startContainer;
+  const el = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
+  const block = el && el.closest ? el.closest('p, div, li, h1, h2, h3, h4, h5, h6, blockquote') : null;
+  if (!block) return '';
+  const pre = document.createRange();
+  pre.selectNodeContents(block);
+  try { pre.setEnd(start, range.startOffset); } catch { return ''; }
+  const frag = pre.cloneContents();
+  for (const br of frag.querySelectorAll('br')) br.replaceWith('\n');
+  return frag.textContent.slice(-n);
 }
 
 // Is a quotation open at the caret, in the paragraph so far?
@@ -852,9 +872,9 @@ function quoteOpenIn(text, q, straight = '') {
   return depth > 0 || straights % 2 === 1;
 }
 
-// What a typed " or ' becomes. before: the text just before the caret (in
-// its text node); q: the double marks, sq: the single ones (null where '
-// is only an apostrophe); isOpen(marks, straight): is a quotation in those
+// What a typed " or ' becomes. before: the text just before the caret in
+// its paragraph (textBeforeCaret); q: the double marks, sq: the single ones
+// (null where ' is only an apostrophe); isOpen(marks, straight): is a quotation in those
 // marks open in the paragraph so far (quoteIsOpen).
 function typedQuote(key, before, q, sq, isOpen) {
   const last = before.slice(-1);
