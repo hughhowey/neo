@@ -134,6 +134,10 @@ Each of these changes chapters in code that came in with the rebase onto 1.5.0. 
 - [x] Set a chapter on a card, then ⌘Z: the chapter is back and the card gone, and the other computer shows the same once synced. *(passed 2026-11-14, ac28ec3, Bad News: "line 110" set on a card on the laptop, Ctrl+Z; back as chapter 3 with its title and no card, on both once synced; book.json marks the chapter `back` and the card removed)*
 - [x] **(2 computers)** One computer on upstream NEO 1.6.5 (Hugh's release), the other on this branch, the book open on both: delete a chapter on each in turn. Once synced, each chapter is gone from both and nothing comes back; a chapter one computer adds while the other types stays on both. *(1.6.5 names the chapters it took out in `removedChapters`; this branch reads that and writes it too: `npm run test:twodevices`)* *(2026-11-15, a4657db on the Chromebook, Hugh's 1.6.5 portable exe on the laptop: a chapter deleted on each stayed gone on both, both in `removed` and `removedChapters`; a chapter added on one while the other typed stayed on both)*
 
+## Smart quotes (hughhowey/neo#598)
+
+- [ ] With the real keyboard: type `"`, Ctrl+I, `Really`, Ctrl+I, `"`: it reads “*Really*” (the second mark closes). Then Ctrl+I, `Titanic`, Ctrl+I, `'s`: *Titanic*’s, with an apostrophe. Same after bold. `incoming-quotes.e2e.js` checks this with keys sent to the window.
+
 ## Pocket
 
 - [x] **(phone)** Android: write in a book (the on-screen keyboard, then a hardware one), close it, reopen. Each session ends with its `end` line (`verify-recording` on the book pulled with `adb pull`). History is in the footer (the tab strip fades at an edge with more tabs past it), the ⋯ sheet and the book menu, and plays the session; a finger dragged along the timeline moves the play head; the back gesture leaves the player, then the dialog. ⋯ → Darlings opens Darlings. *(2026-11-13, 9045ce8, OnePlus 9, Android 14)*
