@@ -79,6 +79,31 @@ async function main() {
       assert.equal(await js("document.querySelector('.chapter-body').textContent"), '', mode + ' undo');
       console.log('ok ' + mode + ' paste and undo');
     }
+    // Typed, just after an inline element: the caret's own text node is
+    // empty there (or it sits between elements), and the quote still reads
+    // the paragraph before it
+    const typeAfter = async (html, keys) => {
+      await js(`(() => {
+        const body = document.querySelector('.chapter-body');
+        body.innerHTML = ${JSON.stringify(html)}; body.focus();
+        const p = body.firstChild;
+        const range = document.createRange(); range.setStart(p, p.childNodes.length); range.collapse(true);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+      })()`);
+      for (const key of keys) {
+        wc.sendInputEvent({ type: 'keyDown', keyCode: key });
+        wc.sendInputEvent({ type: 'char', keyCode: key });
+        wc.sendInputEvent({ type: 'keyUp', keyCode: key });
+      }
+      await tick();
+      return js("document.querySelector('.chapter-body').textContent");
+    };
+    assert.equal(await typeAfter('<p>“<i>Really</i></p>', '"'), '“Really”');
+    assert.equal(await typeAfter('<p>The <i>Titanic</i></p>', "'s"), 'The Titanic’s');
+    assert.equal(await typeAfter('<p>‘<b>No</b></p>', "'"), '‘No’');
+    assert.equal(await typeAfter('<p>She said <i>no</i>. <b>Then</b> </p>', '"'), 'She said no. Then “');
+    assert.equal(await typeAfter('<p>A line<br></p>', '"'), 'A line“');
+    console.log('ok typed quotes after italic and bold');
   } catch (err) {
     failed = true;
     console.error(err);
