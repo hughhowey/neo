@@ -551,6 +551,278 @@ button { font: inherit; cursor: pointer; }
 .ps-paper .tp-a { margin-top: 40px; font-size: 12px; letter-spacing: 3px; text-transform: uppercase; }
 .ps-paper .tp-field:empty::before { content: attr(data-ph); color: #b9b4a8; font-style: italic; letter-spacing: 0; text-transform: none; }
 body.night .ps-paper .ps-body.empty::before, body.night .ps-paper .tp-field:empty::before { color: #5f5b52; }
+
+/* ---------------- Writing History: the dialog and its player ---------------- */
+.ps-paper.kind-history {
+  aspect-ratio: auto; width: min(1180px, calc(100vw - 32px)); height: calc(100vh - var(--kb, 0px) - 90px);
+  padding: 0; overflow: hidden; background: var(--bg); color: #ddd; font-family: inherit; font-size: 13px; line-height: 1.4;
+  display: grid; grid-template: "list main" 1fr "foot foot" auto / 210px 1fr;
+}
+.hs-side { grid-area: list; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid #2a2a2a; }
+.hs-list { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 8px 14px; }
+/* search: a field at the top of the side pane, what it found below it */
+.hs-find { padding: 12px 8px 0; }
+.hs-q {
+  width: 100%; box-sizing: border-box; background: transparent; border: 1px solid #333; border-radius: 6px;
+  color: #ddd; font: inherit; font-size: 12px; padding: 5px 8px; outline: none;
+}
+.hs-q:focus { border-color: var(--accent); }
+.hs-q::placeholder { color: #77736b; }
+/* its options, inside the field's right end: shown on hover or focus, and
+   whenever one is set the other way from its default */
+.hs-qbox { position: relative; }
+.hs-qbox .hs-q { padding-right: 50px; }
+.hs-opt {
+  position: absolute; top: 3px; bottom: 3px; width: 22px; padding: 0; border: 1px solid transparent; border-radius: 4px;
+  background: none; color: #77736b; font: inherit; font-size: 11px; line-height: 1; cursor: pointer;
+  opacity: 0; transition: opacity 0.15s;
+}
+.hs-opt[data-opt="cs"] { right: 26px; }
+.hs-opt[data-opt="word"] { right: 3px; }
+.hs-qbox:hover .hs-opt, .hs-qbox:focus-within .hs-opt,
+.hs-opt[data-opt="cs"][aria-pressed="true"], .hs-opt[data-opt="word"][aria-pressed="false"] { opacity: 1; }
+.hs-opt:hover { color: #ddd; }
+.hs-opt[aria-pressed="true"] { color: var(--accent); border-color: #3a3a3a; background: rgba(255,255,255,0.05); }
+.hs-opt:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; }
+.hs-opt-word { display: inline-block; padding: 0 2px 1px; border: 1px solid currentColor; border-top: none; line-height: 0.9; }
+.hs-results { margin-top: 6px; padding-bottom: 8px; border-bottom: 1px solid #2a2a2a; max-height: 45vh; overflow-y: auto; }
+.hs-find-note { padding: 6px 10px; font-size: 11px; color: #a9a294; }
+.hs-find-stop {
+  margin-left: 8px; background: none; border: 1px solid #3a3a3a; border-radius: 4px; color: #a9a294;
+  font: inherit; font-size: 10px; padding: 1px 6px; cursor: pointer;
+}
+.hs-find-stop:hover { border-color: var(--accent); color: var(--accent); }
+.hs-ch {
+  display: block; width: 100%; text-align: left; background: none; border: none; border-radius: 6px;
+  padding: 7px 10px; color: #c9c3b8; cursor: pointer; font: inherit;
+}
+.hs-ch:hover { background: #232323; }
+.hs-ch[aria-selected="true"] { background: #262626; color: var(--accent); }
+.hs-ch:disabled { cursor: default; background: none; color: #77736b; }
+.hs-ch-absent .hs-ch-name { opacity: 0.55; }
+/* a chapter the day hovered (or on the sheet) changed, in the whole book: the map's gold, at its edge, not a pick */
+.hs-ch-day { box-shadow: inset 3px 0 0 #c9a86a; }
+.hs-ch-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-ch-when { display: block; font-size: 11px; color: #77736b; }
+.hs-list-head { margin: 16px 10px 4px; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: #77736b; }
+/* the sheet above, the days or the player's controls below it: nothing covers the text */
+.hs-main { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.hs-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 30px 0 40px; }
+.hs-paper { width: min(var(--page-w), calc(100% - 48px)); margin: 0 auto; }
+/* the page's margins are the editor's (.sheet), so its lines break where they do there */
+.hs-paper .sheet { min-height: 0; margin-bottom: 30px; }
+.hs-paper .chapter-head { user-select: none; }
+.hs-empty { margin: 120px auto; max-width: 420px; text-align: center; color: #8a857a; font-size: 14px; line-height: 1.6; }
+/* the player's caret, the editor's own: the ink's colour, and no width of its own, so the line sets as it did */
+.rp-caret { display: inline-block; width: 0; height: 1.2em; vertical-align: -0.25em; border-left: 1px solid currentColor; margin-right: -1px; animation: rp-blink 1.1s steps(1) infinite; }
+@keyframes rp-blink { 50% { border-left-color: transparent; } }
+::highlight(neo-replay-sel) { background: rgba(201, 168, 106, 0.35); }
+.hs-badge {
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  background: #262626; border: 1px solid #3a3a3a; border-radius: 12px; padding: 3px 12px; font-size: 11px; color: #c9c3b8;
+}
+.hs-bottom { flex: none; position: relative; padding: 10px 18px 10px; border-top: 1px solid #2a2a2a; }
+.hs-controls { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.hs-controls button {
+  background: transparent; border: 1px solid #3a3a3a; border-radius: 5px; color: #c9c3b8; font-size: 12px; padding: 3px 9px; cursor: pointer;
+}
+.hs-controls button:hover { border-color: var(--accent); color: var(--accent); }
+.hs-controls button:disabled { opacity: 0.4; cursor: default; }
+.hs-play, .hs-fast { min-width: 40px; }
+.hs-fast { letter-spacing: -3px; padding-right: 12px; }
+.hs-controls .hs-fast[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+/* paragraphs picked on the sheet: in its margins, the times they changed and restoring them */
+.hs-part { position: absolute; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; }
+.hs-part[hidden] { display: none; }
+.hs-part-stack { flex-direction: column; align-items: flex-end; }
+.hs-part button {
+  background: #262626; border: 1px solid #3a3a3a; border-radius: 18px; color: #c9c3b8; font-size: 14px; line-height: 1.2;
+  padding: 8px 16px; cursor: pointer; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+.hs-part-prev, .hs-part-next { min-width: 40px; }
+.hs-part button:hover:not(:disabled), .hs-part button:focus-visible { border-color: var(--accent); color: var(--accent); }
+.hs-part button:disabled { opacity: 0.4; cursor: default; }
+::highlight(neo-replay-part) { background: rgba(122, 167, 217, 0.2); }
+/* the player: the day before, its timeline, the day after */
+.hs-dayline { display: flex; align-items: center; gap: 12px; }
+.hs-prevday, .hs-nextday { flex: none; width: 62px; }
+.hs-timeline { position: relative; flex: 1; min-width: 0; height: 48px; cursor: pointer; border-radius: 4px; touch-action: none; } /* a finger drags the play head, not the page */
+.hs-timeline:focus-visible { outline: 1px solid var(--accent); }
+.hs-timeline canvas { display: block; width: 100%; height: 100%; }
+.hs-head { position: absolute; top: 12px; bottom: 0; width: 2px; margin-left: -1px; background: var(--paper); box-shadow: 0 0 0 1px rgba(0,0,0,0.35); pointer-events: none; }
+/* the days: a tile for each, its date and a map of where it changed the text */
+.hs-strip { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 4px; scroll-padding-inline: 44px; }
+.hs-strip-empty { padding: 24px 4px; font-size: 12px; color: #77736b; }
+.hs-strip-more { flex: none; align-self: center; padding: 0 8px; white-space: nowrap; animation: hs-reading 1.6s ease-in-out infinite alternate; }
+@keyframes hs-reading { from { opacity: 0.45; } to { opacity: 1; } }
+.hs-tile {
+  flex: none; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 62px; padding: 6px 2px 4px;
+  background: none; border: 1px solid #333; border-radius: 6px; color: #a9a294; font: inherit; font-size: 10px; cursor: pointer;
+}
+.hs-tile canvas { display: block; width: 46px; height: 46px; }
+.hs-tile span { white-space: nowrap; }
+.hs-tile:hover { border-color: #5a5650; color: #ddd; }
+.hs-tile[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+.hs-tile.hs-found { box-shadow: inset 0 -3px 0 rgba(201, 168, 106, 0.85); }
+.hs-tip {
+  position: absolute; bottom: 54px; padding: 4px 9px; border-radius: 5px; background: #262626; border: 1px solid #3a3a3a;
+  font-size: 11px; color: #ddd; white-space: nowrap; pointer-events: none;
+}
+/* the moment shown, tagging and restoring it; then the history's own */
+.hs-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 18px; border-top: 1px solid #2a2a2a; }
+.hs-when { flex: none; font-size: 12px; color: #a9a294; white-space: nowrap; }
+.hs-when:empty { display: none; }
+.hs-stamped { flex: none; font-size: 12px; color: #6fb7a8; white-space: nowrap; }
+.hs-stamped[hidden] { display: none; }
+/* Timestamp services…: who stamps the seals, in the order they're asked */
+.tsa-backdrop { z-index: 955; }
+.modal.tsa-modal { width: min(520px, calc(100vw - 48px)); }
+.tsa-modal h2 { font-size: 16px; }
+.modal .tsa-lede { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
+.tsa-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.tsa-list li { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; padding: 7px 0; border-top: 1px solid #2c2c2c; }
+.tsa-list li:last-child { border-bottom: 1px solid #2c2c2c; }
+.modal .tsa-list label { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; cursor: pointer; }
+.modal .tsa-list label input { display: inline-block; width: auto; margin: 0; }
+.tsa-about { grid-column: 1 / -1; padding-left: 24px; font-size: 11px; color: #77736b; line-height: 1.4; overflow-wrap: anywhere; }
+.tsa-acts { display: flex; gap: 2px; }
+.tsa-move { background: none; border: none; color: #a9a294; font-size: 13px; padding: 2px 7px; cursor: pointer; border-radius: 4px; opacity: 0; }
+.tsa-list li:hover .tsa-move, .tsa-list li:focus-within .tsa-move { opacity: 1; }
+.tsa-move:disabled { visibility: hidden; }
+.tsa-move:hover, .tsa-move:focus-visible { color: var(--accent); }
+.modal .tsa-warn { font-size: 12px; color: #d9a46b; margin: 0 0 12px; }
+.tsa-add { margin-bottom: 12px; }
+.tsa-row { display: flex; align-items: center; gap: 8px; }
+.modal .tsa-row input { margin: 0; flex: 1; min-width: 0; }
+.modal .tsa-said { font-size: 12px; line-height: 1.5; margin: 8px 0; color: #c9c3b8; }
+.tsa-yes { justify-content: flex-end; }
+.tsa-foot { display: flex; align-items: center; gap: 4px; margin-top: 14px; }
+.tsa-foot .m-ok { margin-left: auto; }
+body.light .tsa-list li { border-color: #e2ddd4; }
+body.light .tsa-about { color: #8a857a; }
+body.light .modal .tsa-said { color: #3f3b35; }
+body.light .modal .tsa-warn { color: #a8642a; }
+/* every button in the footer alike: tag this moment and restore it beside
+   the moment's time, then How It Was Written…, Export… and Delete… */
+.hs-foot button, .hs-side-acts button {
+  flex: none; min-width: 0; max-width: 260px; background: #262626; border: 1px solid #3a3a3a; border-radius: 14px;
+  padding: 5px 13px; font-size: 12px; font-family: inherit; color: #c9c3b8; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hs-foot button:hover:not(:disabled):not(.hs-off), .hs-foot button:focus-visible, .hs-side-acts button:hover:not(:disabled):not(.hs-off), .hs-side-acts button:focus-visible { border-color: var(--accent); color: var(--accent); }
+.hs-foot button:disabled, .hs-foot button.hs-off, .hs-side-acts button:disabled, .hs-side-acts button.hs-off { opacity: 0.5; cursor: default; }
+.hs-foot .hs-delete:hover, .hs-foot .hs-delete:focus-visible, .hs-side-acts .hs-delete:hover, .hs-side-acts .hs-delete:focus-visible { border-color: #d9776b; color: #d9776b; }
+/* a day with tags: a flag in its tile's corner */
+.hs-tile { position: relative; }
+.hs-tile.hs-tagged::before { content: ""; position: absolute; top: 3px; right: 4px; width: 0; height: 0; border-left: 7px solid #e3c47e; border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+/* the history's own, at the right: the first of them shown takes the gap */
+.hs-foot .hs-evidence, .hs-foot .hs-evidence[hidden] + .hs-delete { margin-left: auto; }
+.ev-backdrop { z-index: 950; }
+.modal.ev-modal { width: min(760px, calc(100vw - 48px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ev-bar { display: flex; align-items: center; gap: 10px; padding: 12px 18px; border-bottom: 1px solid #2a2a2a; }
+.ev-gap { flex: 1; }
+.ev-body { overflow-y: auto; padding: 22px 30px 30px; font-size: 14px; line-height: 1.5; color: #d6d2c6; }
+.ev-body:focus { outline: none; }
+.ev-body h2 { font-size: 18px; }
+.ev-body h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: #a9a294; margin: 20px 0 8px; font-weight: 600; }
+.ev-body table { border-collapse: collapse; width: 100%; }
+.ev-body th, .ev-body td { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid #2a2a2a; }
+.ev-facts > tbody > tr > th { width: 120px; color: #a9a294; font-weight: 500; }
+.ev-body .ev-hist { margin: 8px 0 2px; font-size: 12px; }
+.ev-hist caption { text-align: left; color: #a9a294; font-size: 11px; padding-bottom: 2px; }
+.ev-body .ev-hist th, .ev-body .ev-hist td { border: none; padding: 1px 8px 1px 0; }
+.ev-body .ev-hist th { width: 120px; font-weight: 400; color: #a9a294; white-space: nowrap; }
+.ev-hist-bar span { display: block; height: 9px; min-width: 1px; background: var(--accent); opacity: 0.75; border-radius: 2px; }
+.ev-body .ev-hist-n { width: 44px; text-align: right; color: #a9a294; }
+.ev-body td ul { margin: 6px 0 0 18px; }
+.ev-small { font-size: 12px; color: #8f8a80; }
+/* the report's first line: whether anything fixes the history in time */
+.ev-lead { margin: 6px 0 10px; padding: 8px 12px; border-left: 3px solid #6fb7a8; font-size: 14px; }
+.ev-lead.ev-unfixed { border-left-color: #d9a46b; }
+.ev-chapters tr[data-ch] { cursor: pointer; }
+.ev-chapters tr[data-ch]:hover td, .ev-chapters tr[data-ch]:focus-visible td { color: var(--accent); }
+.ex-modal .ex-pick { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 14px; }
+.ex-modal input[type="radio"], .ex-modal input[type="checkbox"] { display: inline-block; width: auto; margin: 0; }
+.ex-modal .ex-some { cursor: pointer; }
+.ex-modal input.ex-range { flex: 1; min-width: 0; margin: 0; }
+.ex-chapters { max-height: 200px; overflow-y: scroll; margin: 0 0 12px 26px; padding: 4px; background: var(--bg); border: 1px solid #3a3a3a; border-radius: 6px; }
+/* the list's scroll bar always shows, track and thumb, so it reads as a list that goes on */
+.ex-chapters::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.05); border-radius: 6px; }
+.ex-chapters::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.22); }
+.ex-chapters::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.36); }
+.ex-chapters .ex-ch { display: flex; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 4px; padding: 3px 6px; font: inherit; font-size: 13px; color: inherit; cursor: pointer; }
+.ex-chapters .ex-ch:hover, .ex-chapters .ex-ch:focus-visible { background: rgba(201, 168, 106, 0.12); }
+.ex-chapters .ex-ch.on { color: var(--accent); font-weight: 600; }
+.ex-chapters .ex-num { min-width: 2.2em; text-align: right; color: #8f8a80; font-variant-numeric: tabular-nums; }
+.ex-chapters .ex-ch.on .ex-num { color: var(--accent); }
+.ex-warn { border-left: 3px solid var(--red); background: rgba(192, 57, 43, 0.07); border-radius: 4px; padding: 8px 12px; margin: 0 0 14px; font-size: 13px; }
+.ex-warn p { margin: 0 0 6px; }
+.ex-warn p:last-child { margin-bottom: 0; }
+.ex-warn .ex-warn-head { font-weight: 600; margin-bottom: 4px; }
+.ex-warn .ex-warn-risk { font-weight: 600; }
+.ex-note { color: #8f8a80; }
+.ex-note.ex-bad { color: var(--red); }
+/* the book's last change a restore that can be undone: said above the sheet */
+.hs-undo-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 18px; border-bottom: 1px solid #2a2a2a; font-size: 13px; color: #c9c3b8; }
+.hs-undo-bar[hidden] { display: none; }
+/* a picked tag's note: its first lines above the sheet, as plain text */
+.hs-note-bar { flex: none; display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px 8px 18px; border-bottom: 1px solid #2a2a2a; font-size: 13px; color: #c9c3b8; }
+.hs-note-bar[hidden] { display: none; }
+.hs-note-text { flex: 1; min-width: 0; }
+.hs-note-head { font-size: 12px; color: #8f8a80; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hs-note-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; max-height: 4.2em; overflow: hidden; }
+.hs-note-all {
+  flex: none; background: transparent; border: 1px solid var(--accent); border-radius: 14px; padding: 4px 13px;
+  color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.hs-note-x { flex: none; background: transparent; border: 0; color: #8f8a80; font-size: 14px; cursor: pointer; padding: 4px; }
+.hs-note-x:hover { color: #c9c3b8; }
+.hs-has-note .hs-ch-name::before { content: "¶"; margin-right: 5px; color: var(--accent); font-size: 12px; opacity: 0.8; }
+.hs-undo-last {
+  background: transparent; border: 1px solid var(--accent); border-radius: 14px; padding: 4px 13px;
+  color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+/* below 720 px wide or 500 px tall (a phone, either way up) the side pane is
+   a drawer over the sheet: ☰ in the title bar brings it, a tap beside it puts
+   it away. The same query is HISTORY_DRAWER in app.js. */
+.hs-pane-btn, .hs-scrim, .hs-side-acts { display: none; }
+@media (max-width: 720px), (max-height: 500px) {
+  .ps-paper.kind-history { grid-template: "main" 1fr "foot" auto / 1fr; position: relative; }
+  .hs-side {
+    grid-area: auto; position: absolute; top: 0; bottom: 0; left: 0; z-index: 6; width: min(280px, 85%);
+    background: var(--bg); transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s .2s;
+  }
+  .hs-pane-open .hs-side { transform: none; visibility: visible; transition: transform .2s ease; box-shadow: 4px 0 18px rgba(0, 0, 0, .45); }
+  .hs-pane-open .hs-scrim { display: block; position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .35); }
+  /* the sheet as wide as the editor's page there (pocket.css's .sheet) */
+  .hs-paper { width: calc(100% - 16px); }
+  .hs-paper .sheet { padding: 34px 26px 60px; }
+  /* ☰ in the title bar, before the dialog's name */
+  .page-sheet .ps-bar:has(.hs-pane-btn) { justify-content: flex-start; gap: 12px; }
+  .page-sheet .ps-bar:has(.hs-pane-btn) .ps-done { margin-left: auto; }
+  .hs-pane-btn {
+    display: block; flex: none; width: 36px; height: 32px; padding: 0;
+    border: 1px solid #3a3a3a; border-radius: 5px; background: transparent; color: inherit; font-size: 17px; line-height: 1; cursor: pointer;
+  }
+  /* the footer's buttons, under the chapters and tags (when any is shown) */
+  .hs-side-acts:has(button:not([hidden])) { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 8px 12px; border-top: 1px solid #2a2a2a; }
+  .hs-side-acts button { max-width: 100%; }
+}
+/* a phone on its side: the sheet gets the height the chrome took */
+@media (max-height: 500px) {
+  .page-sheet { gap: 4px; }
+  .ps-paper.kind-history { height: calc(100vh - var(--kb, 0px) - 52px); }
+  .page-sheet .ps-done { padding: 3px 12px; }
+  .hs-pane-btn { height: 28px; }
+  /* the player's buttons and its timeline on one row */
+  .hs-bottom { display: flex; align-items: center; gap: 10px; padding: 4px 12px 4px; }
+  .hs-controls { margin-bottom: 0; flex: none; }
+  .hs-dayline, .hs-strip { flex: 1; min-width: 0; }
+  .hs-timeline { height: 36px; }
+  .hs-tile { gap: 2px; padding: 3px 2px 2px; }
+  .hs-tile canvas { width: 30px; height: 30px; }
+  .hs-strip-empty { padding: 8px 4px; }
+  .hs-foot { padding: 4px 12px; }
+}
 @media (max-width: 560px) {
   .ps-paper { padding: 44px 26px 36px; }
   .ps-paper.kind-acknowledgments, .ps-paper.kind-about { padding-top: 60px; }
@@ -607,6 +879,19 @@ body.night .ps-paper .ps-body.empty::before, body.night .ps-paper .tp-field:empt
 .options-modal .opt-foot { text-align: right; padding-top: 12px; }
 body.light .options-modal select, body.light .options-modal .opt-steps button:not(.btn-link) { border-color: #cfc9bd; }
 
+/* a tag's name and note (Writing History), and a note read whole */
+.tag-note-modal .modal { width: 480px; }
+.tag-note-modal .tn-label { margin: 12px 0 0; }
+.tag-note-modal .tn-note {
+  display: block; width: 100%; margin-top: 6px; padding: 9px 12px; resize: vertical; min-height: 110px;
+  background: var(--bg); border: 1px solid #3a3a3a; border-radius: 6px; color: #eee; font: inherit; font-size: 14px; line-height: 1.45;
+}
+.tag-note-modal .tn-note:focus { outline: none; border-color: var(--accent); }
+.tag-note-modal .tn-head p { font-size: 12px; color: var(--muted); margin: 0 0 4px; }
+.tag-note-modal .tn-head { margin-bottom: 10px; }
+.tag-note-modal .tn-read { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.5; max-height: 55vh; overflow-y: auto; }
+.tag-note-modal .tn-read:focus { outline: none; }
+
 /* File → Export → Paperback for KDP… */
 .print-modal { max-height: calc(100vh - 48px); overflow-y: auto; }
 .print-modal .pm-review-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -638,12 +923,25 @@ body.light .print-modal select, body.light .print-modal textarea { background: #
   background: var(--accent); border: none; border-radius: 6px;
   padding: 8px 20px; color: #191919; font-size: 14px; cursor: pointer;
 }
-.btn-gold:hover { filter: brightness(1.08); }
+.btn-gold:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-gold:disabled { background: #3a3a3a; color: #77736b; cursor: default; }
 .btn-quiet {
   background: none; border: none; color: #888;
   font-size: 14px; padding: 8px 10px; cursor: pointer;
 }
 .btn-quiet:hover { color: #bbb; }
+/* a yes or no that says what will happen (confirmModal), above any sheet */
+.confirm-modal { z-index: 960; }
+.cm-points { margin: 4px 0 14px 18px; padding: 0; font-size: 14px; line-height: 1.5; }
+.cm-points li { margin-bottom: 8px; }
+.modal p.cm-type { font-size: 13px; margin: 4px 0 0; }
+.cm-type strong { color: #d97b6c; font-weight: 600; }
+.btn-danger {
+  background: #b5503f; border: none; border-radius: 6px;
+  padding: 8px 20px; color: #fff; font-size: 14px; cursor: pointer;
+}
+.btn-danger:hover:not(:disabled) { filter: brightness(1.08); }
+.btn-danger:disabled { opacity: 0.4; cursor: default; }
 .fr-choices { display: flex; gap: 12px; }
 #fr-sample {
   background: var(--paper); color: var(--ink); border-radius: 6px;
@@ -705,8 +1003,8 @@ body.night .sheet, body.night #aux-paper { box-shadow: 0 4px 30px rgba(0,0,0,0.7
 body.night .chapter-head, body.night #aux-paper h2 { color: #918b7d; }
 body.night #tp-subtitle { color: #a09a8c; }
 body.night #tp-author { color: #918b7d; }
-body.night .chapter-body p.scene-break { color: #7d7768; }
-body.night .chapter-body p.ghost { color: #6f6a5e; }
+body.night :is(.chapter-body, .rp-body) p.scene-break { color: #7d7768; }
+body.night :is(.chapter-body, .rp-body) p.ghost { color: #6f6a5e; }
 body.night [contenteditable][data-ph]:empty::before,
 body.night #aux-editor:empty::before,
 body.night .darlings-empty { color: #5f5b52; }
@@ -732,6 +1030,7 @@ body.night #aux-editor * { color: inherit; }
 /* Search highlights — no DOM mutation, no focus theft */
 ::highlight(neo-search) { background: rgba(201, 168, 106, 0.35); }
 ::highlight(neo-search-current) { background: #c9a86a; color: #1c1c1c; }
+::highlight(neo-replay-find) { background: rgba(201, 168, 106, 0.45); }
 /* the sentence Read Aloud is on (⌘⇧U) */
 ::highlight(neo-speak) { background: rgba(201, 168, 106, 0.28); }
 /* Non-Breaking Marks (Format menu): the spaces and hyphens a wrap must not
@@ -891,7 +1190,7 @@ body.paged #paper:not(.script) #tp-author { font-size: calc(14px * var(--page-zo
    the "add a title" prompt stays in view until it has one */
 .chapter-head.no-number .ch-num, .chapter-head.no-number .ch-sep { display: none; }
 .chapter-head.no-number .ch-title:empty::before { opacity: 1; }
-.chapter-body {
+:is(.chapter-body, .rp-body) {
   font-family: var(--body-font);
   font-size: calc(var(--editor-size, 17px) * var(--page-zoom, 1)); line-height: 1.75;
   outline: none;
@@ -900,26 +1199,26 @@ body.paged #paper:not(.script) #tp-author { font-size: calc(14px * var(--page-zo
 .sheet ::selection, #aux-paper ::selection { background: rgba(201, 168, 106, 0.35); }
 /* pre-wrap keeps spaces literal, so the engine's space-collapsing repair
    pass (the source of duplicated characters on delete) never runs */
-.chapter-body p { text-indent: 2em; margin: 0; white-space: pre-wrap; }
+:is(.chapter-body, .rp-body) p { text-indent: 2em; margin: 0; white-space: pre-wrap; }
 #aux-editor p { white-space: pre-wrap; }
 /* the chapter's opening paragraph: the first with words that isn't poetry
    (marked data-first in app.js) */
-.chapter-body p[data-first] { text-indent: 0; }
+:is(.chapter-body, .rp-body) p[data-first] { text-indent: 0; }
 /* Poetry paragraphs (⇧Enter): a quote, a stanza, a POV name, a dateline —
    pulled in from both margins, italic, no first-line indent, never a drop
    cap. Consecutive lines make one block; the block breathes above and below.
    The italic is real markup, laid in when the paragraph is made, so ⌘I
    takes it off any word the writer wants roman. */
-.chapter-body p.poetry { margin: 0 2.5em; text-indent: 0; }
+:is(.chapter-body, .rp-body) p.poetry { margin: 0 2.5em; text-indent: 0; }
 /* Flush paragraphs (⇧Enter): prose with no first-line indent — a report,
    a list, an email inside the story */
-.chapter-body p.flush { text-indent: 0 !important; }
+:is(.chapter-body, .rp-body) p.flush { text-indent: 0 !important; }
 /* a poetry paragraph is one italic; emphasis inside it stands upright, as
    typesetters set it (and as every export does, see paraRuns in app.js) */
-.chapter-body i i { font-style: normal; }
-.chapter-body i i i { font-style: italic; }
-.chapter-body p:not(.poetry) + p.poetry { margin-top: 0.9em; }
-.chapter-body p.poetry + p:not(.poetry) { margin-top: 0.9em; }
+:is(.chapter-body, .rp-body) i i { font-style: normal; }
+:is(.chapter-body, .rp-body) i i i { font-style: italic; }
+:is(.chapter-body, .rp-body) p:not(.poetry) + p.poetry { margin-top: 0.9em; }
+:is(.chapter-body, .rp-body) p.poetry + p:not(.poetry) { margin-top: 0.9em; }
 /* LitRPG boxes ([[ at the start of a line): the game talking — a roll, a
    level-up, a character sheet. IBM Plex Mono (bundled in fonts/, OFL) so columns line
    up, every space kept (pre-wrap, as all prose here), on a light wash of the
@@ -931,7 +1230,7 @@ body.paged #paper:not(.script) #tp-author { font-size: calc(14px * var(--page-zo
 @font-face { font-family: 'IBM Plex Mono'; src: url('fonts/ibm-plex-mono-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; }
 @font-face { font-family: 'IBM Plex Mono'; src: url('fonts/ibm-plex-mono-bolditalic.ttf') format('truetype'); font-weight: 700; font-style: italic; }
 :root { --litrpg-font: 'IBM Plex Mono', Menlo, Consolas, 'Courier New', monospace; }
-.chapter-body p.litrpg {
+:is(.chapter-body, .rp-body) p.litrpg {
   --litrpg-line: color-mix(in srgb, var(--ink) 22%, transparent);
   font-family: var(--litrpg-font); font-size: 0.8em; line-height: 1.65;
   text-indent: 0 !important; text-align: left !important; hyphens: manual; -webkit-hyphens: manual;
@@ -939,27 +1238,27 @@ body.paged #paper:not(.script) #tp-author { font-size: calc(14px * var(--page-zo
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   border-left: 1px solid var(--litrpg-line); border-right: 1px solid var(--litrpg-line);
 }
-.chapter-body p.litrpg:not(p.litrpg + p.litrpg) { margin-top: 1.1em; padding-top: 0.6em; border-top: 1px solid var(--litrpg-line); border-radius: 4px 4px 0 0; }
-.chapter-body p.litrpg:not(:has(+ p.litrpg)) { margin-bottom: 1.1em; padding-bottom: 0.6em; border-bottom: 1px solid var(--litrpg-line); border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
-.chapter-body p.litrpg i i { font-style: italic; }
+:is(.chapter-body, .rp-body) p.litrpg:not(p.litrpg + p.litrpg) { margin-top: 1.1em; padding-top: 0.6em; border-top: 1px solid var(--litrpg-line); border-radius: 4px 4px 0 0; }
+:is(.chapter-body, .rp-body) p.litrpg:not(:has(+ p.litrpg)) { margin-bottom: 1.1em; padding-bottom: 0.6em; border-bottom: 1px solid var(--litrpg-line); border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
+:is(.chapter-body, .rp-body) p.litrpg i i { font-style: italic; }
 /* The drop cap is drawn beside the opening paragraph, not made of its first
-   letter (setDropCap in app.js): a ::first-letter makes the engine split the
+   letter (setDropCap in sheet.js): a ::first-letter makes the engine split the
    paragraph's text in two, which left doubled letters on the page when
    words beside it were typed or deleted. The real first letter is painted
    clear and drawn back under the cap by its own width, so the paragraph is
    one plain run of text to edit and the cap never has to step aside. */
-body:not(.no-dropcap) .chapter-body.has-cap:not(.no-cap):not(.opens-dialogue) p[data-first]::before {
+body:not(.no-dropcap) :is(.chapter-body, .rp-body).has-cap:not(.no-cap):not(.opens-dialogue) p[data-first]::before {
   content: var(--cap, ""); float: inline-start; font-size: 3.4em; line-height: 0.8;
   padding: 4px 0 0 0; padding-inline-end: 8px; font-family: var(--dropcap-font);
   font-style: normal; font-weight: normal; text-indent: 0; white-space: pre;
   letter-spacing: normal; text-transform: none;
 }
-body:not(.no-dropcap) .chapter-body.has-cap:not(.no-cap):not(.opens-dialogue) p[data-first] {
+body:not(.no-dropcap) :is(.chapter-body, .rp-body).has-cap:not(.no-cap):not(.opens-dialogue) p[data-first] {
   text-indent: calc(-1 * var(--cap-w, 0em)) !important;
 }
 ::highlight(neo-cap) { color: transparent; -webkit-text-fill-color: transparent; }
 /* …but not in what's copied out to another program (cap-copying, app.js) */
-body.cap-copying:not(.no-dropcap) .chapter-body.has-cap:not(.no-cap):not(.opens-dialogue) p[data-first] { text-indent: 0 !important; }
+body.cap-copying:not(.no-dropcap) :is(.chapter-body, .rp-body).has-cap:not(.no-cap):not(.opens-dialogue) p[data-first] { text-indent: 0 !important; }
 /* a selection in focus mode sets its own ink, that letter's too: the cap
    covers it until the selection lets go (cap-sel, set in app.js) */
 body.focus-mode .chapter-body.cap-sel.has-cap p[data-first]::before { position: relative; z-index: 1; background: var(--paper); }
@@ -989,19 +1288,19 @@ body.bright .spell-menu button { color: #eee; }
 /* Section breaks: Enter twice for ***, three times for a new chapter */
 /* (always centered: an alignment a break picked up from the paragraph it
    was made in, justified most of all, would set it flush left) */
-.chapter-body p.scene-break {
+:is(.chapter-body, .rp-body) p.scene-break {
   text-align: center !important; text-indent: 0 !important;
   letter-spacing: 8px; color: #888;
   margin: 1.6em 0; user-select: none;
 }
-.chapter-body p.scene-break + p { text-indent: 0; }
+:is(.chapter-body, .rp-body) p.scene-break + p { text-indent: 0; }
 /* …except a line of dialogue, there and at a story's opening: it keeps its
    indent, in line with the speech that follows (marked in app.js). Pages
    that aren't stories (no-cap) set their lines their own way. */
-.chapter-body.opens-dialogue:not(.no-cap) p[data-first]:not([style*="text-align"]),
-.chapter-body:not(.no-cap) p.scene-break + p[data-speech]:not([style*="text-align"]) { text-indent: 2em; }
+:is(.chapter-body, .rp-body).opens-dialogue:not(.no-cap) p[data-first]:not([style*="text-align"]),
+:is(.chapter-body, .rp-body):not(.no-cap) p.scene-break + p[data-speech]:not([style*="text-align"]) { text-indent: 2em; }
 /* centered/right paragraphs drop the first-line indent; justified keep it */
-.chapter-body p[style*="text-align"]:not([style*="justify"]) { text-indent: 0; }
+:is(.chapter-body, .rp-body) p[style*="text-align"]:not([style*="justify"]) { text-indent: 0; }
 /* Invisible anchors marking where a darling was cut from */
 .darling-anchor {
   display: inline-block; width: 0; height: 0; overflow: hidden;
@@ -1016,34 +1315,34 @@ body.bright .spell-menu button { color: #eee; }
 body.night .ph-mark { color: #191919; }
 
 /* --- The pages a book carries, in the manuscript, set as they'll print --- */
-.chapter.bookpage { display: flex; flex-direction: column; }
-.chapter.bookpage .chapter-body { position: relative; }
-.chapter.bookpage .chapter-body p { text-indent: 0; }
+:is(.chapter, .rp-chapter).bookpage { display: flex; flex-direction: column; }
+:is(.chapter, .rp-chapter).bookpage :is(.chapter-body, .rp-body) { position: relative; }
+:is(.chapter, .rp-chapter).bookpage :is(.chapter-body, .rp-body) p { text-indent: 0; }
 /* a page that isn't headed in print wears its name faintly, for the writer */
-.chapter.kind-copyright .chapter-head, .chapter.kind-dedication .chapter-head, .chapter.kind-epigraph .chapter-head {
+:is(.chapter, .rp-chapter).kind-copyright .chapter-head, :is(.chapter, .rp-chapter).kind-dedication .chapter-head, :is(.chapter, .rp-chapter).kind-epigraph .chapter-head {
   font-size: calc(11px * var(--page-zoom, 1)); letter-spacing: 3px; color: #c4beb0; margin-bottom: 0;
 }
-.chapter-body.blank::before {
+:is(.chapter-body, .rp-body).blank::before {
   content: attr(data-ph); position: absolute; left: 0; right: 0; top: 0;
   color: #b9b4a8; font-style: italic; pointer-events: none;
 }
-.chapter-body p[data-attr] { font-style: normal; font-size: 0.72em; letter-spacing: 1.5px; margin-top: 0.9em; }
-.chapter.kind-copyright .chapter-body {
+:is(.chapter-body, .rp-body) p[data-attr] { font-style: normal; font-size: 0.72em; letter-spacing: 1.5px; margin-top: 0.9em; }
+:is(.chapter, .rp-chapter).kind-copyright :is(.chapter-body, .rp-body) {
   margin-top: auto; font-size: calc(var(--editor-size, 17px) * 0.66 * var(--page-zoom, 1)); line-height: 1.6;
 }
-.chapter.kind-copyright .chapter-body p:not(:first-child) { margin-top: 0.9em; }
-.chapter.kind-dedication .chapter-body, .chapter.kind-epigraph .chapter-body {
+:is(.chapter, .rp-chapter).kind-copyright :is(.chapter-body, .rp-body) p:not(:first-child) { margin-top: 0.9em; }
+:is(.chapter, .rp-chapter).kind-dedication :is(.chapter-body, .rp-body), :is(.chapter, .rp-chapter).kind-epigraph :is(.chapter-body, .rp-body) {
   margin: auto 0; padding-bottom: 14vh; text-align: center; font-style: italic;
 }
-.chapter.kind-epigraph .chapter-body { margin: auto 3em; font-size: calc(var(--editor-size, 17px) * 0.92 * var(--page-zoom, 1)); }
-.chapter.kind-dedication .chapter-body i, .chapter.kind-epigraph .chapter-body i,
-.chapter.kind-part .chapter-body p:not(:first-child) i { font-style: normal; }
-.chapter.kind-part .chapter-head { margin: auto 0 22px; }
-.chapter.kind-part .chapter-body { margin-bottom: auto; padding-bottom: 12vh; text-align: center; font-style: italic; }
-.chapter.kind-part .chapter-body p { margin: 0 2em; }
-.chapter.kind-part .chapter-body p:first-child { font-style: normal; font-size: 1.55em; line-height: 1.3; margin: 0 0 0.9em; }
-.chapter.kind-part .chapter-body.blank::before { font-size: 1.55em; line-height: 1.3; }
-.chapter.kind-acknowledgments .chapter-body p:not(:first-child), .chapter.kind-about .chapter-body p:not(:first-child) { text-indent: 2em; }
+:is(.chapter, .rp-chapter).kind-epigraph :is(.chapter-body, .rp-body) { margin: auto 3em; font-size: calc(var(--editor-size, 17px) * 0.92 * var(--page-zoom, 1)); }
+:is(.chapter, .rp-chapter).kind-dedication :is(.chapter-body, .rp-body) i, :is(.chapter, .rp-chapter).kind-epigraph :is(.chapter-body, .rp-body) i,
+:is(.chapter, .rp-chapter).kind-part :is(.chapter-body, .rp-body) p:not(:first-child) i { font-style: normal; }
+:is(.chapter, .rp-chapter).kind-part .chapter-head { margin: auto 0 22px; }
+:is(.chapter, .rp-chapter).kind-part :is(.chapter-body, .rp-body) { margin-bottom: auto; padding-bottom: 12vh; text-align: center; font-style: italic; }
+:is(.chapter, .rp-chapter).kind-part :is(.chapter-body, .rp-body) p { margin: 0 2em; }
+:is(.chapter, .rp-chapter).kind-part :is(.chapter-body, .rp-body) p:first-child { font-style: normal; font-size: 1.55em; line-height: 1.3; margin: 0 0 0.9em; }
+:is(.chapter, .rp-chapter).kind-part :is(.chapter-body, .rp-body).blank::before { font-size: 1.55em; line-height: 1.3; }
+:is(.chapter, .rp-chapter).kind-acknowledgments :is(.chapter-body, .rp-body) p:not(:first-child), :is(.chapter, .rp-chapter).kind-about :is(.chapter-body, .rp-body) p:not(:first-child) { text-indent: 2em; }
 /* the contents: the book's own shape, each line a way there */
 .toc-list {
   list-style: none; margin: 0 1.5em; padding: 0;
@@ -1055,9 +1354,9 @@ body.night .ph-mark { color: #191919; }
 .toc-list li.t-part { margin-top: 0.9em; letter-spacing: 2px; font-variant-caps: all-small-caps; font-size: 1.1em; }
 .toc-list li.t-part:first-child { margin-top: 0; }
 .toc-list li:not(.t-page) + li.t-page { margin-top: 1.1em; }
-body.night .chapter.kind-copyright .chapter-head, body.night .chapter.kind-dedication .chapter-head,
-body.night .chapter.kind-epigraph .chapter-head { color: #5f5b52; }
-body.night .chapter-body.blank::before { color: #5f5b52; }
+body.night :is(.chapter, .rp-chapter).kind-copyright .chapter-head, body.night :is(.chapter, .rp-chapter).kind-dedication .chapter-head,
+body.night :is(.chapter, .rp-chapter).kind-epigraph .chapter-head { color: #5f5b52; }
+body.night :is(.chapter-body, .rp-body).blank::before { color: #5f5b52; }
 
 /* --- Aux paper (Notes / Outline / Darlings) --- */
 #aux-paper h2 {
@@ -1310,10 +1609,10 @@ body.light #editor-view.board-on #outline-board-hint { color: #6a665e; }
 body.focus-mode .walk-note { opacity: 0.6; }
 
 /* Ghost paragraphs: outline notes waiting in the manuscript to become prose */
-.chapter-body p.ghost {
+:is(.chapter-body, .rp-body) p.ghost {
   color: #a9a294; font-style: italic; text-indent: 0 !important;
 }
-.chapter-body p.ghost::first-letter { font-size: inherit; float: none; padding: 0; }
+:is(.chapter-body, .rp-body) p.ghost::first-letter { font-size: inherit; float: none; padding: 0; }
 
 .darling {
   border: 1px solid #e3ddcf; border-left: 3px solid var(--accent);
@@ -1514,6 +1813,7 @@ body.full-screen.focus-mode #bottombar:not(:hover):not(.attn) { opacity: 0; }
 .tab.active { color: var(--accent); background: #232323; }
 .tab.darlings { margin-left: 18px; }
 .tab.drag-over { background: var(--accent); color: var(--bg); }
+.tab.history-btn { margin-left: 18px; }
 #counters { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
 #counters span { cursor: pointer; user-select: none; }
 #counters span:hover { color: #ddd; }
@@ -1649,12 +1949,23 @@ body.bright .new-book { border-color: #8a8a8a; color: #8a8a8a; }
 body.bright #add-shelf-btn, body.bright #import-btn { color: #b4b4b4; border-color: #555; }
 
 /* --- Hint toast --- */
+/* above the dialogs too (History says when it was last timestamped), and
+   never in the way of a click */
 #hint {
   position: fixed; bottom: 54px; left: 50%; transform: translateX(-50%);
   background: #2b2b2b; color: #bbb; font-size: 12px;
-  padding: 8px 18px; border-radius: 20px; z-index: 200;
+  padding: 8px 18px; border-radius: 20px; z-index: 990; pointer-events: none;
+  max-width: min(640px, calc(100vw - 48px)); text-align: center; line-height: 1.45;
   box-shadow: 0 3px 14px rgba(0,0,0,0.4);
 }
+/* a toast with a button (Undo): it takes taps then */
+#hint.hint-has-act { pointer-events: auto; }
+#hint .hint-act {
+  margin-left: 8px; padding: 3px 12px; border: 1px solid #555; border-radius: 12px; background: transparent;
+  color: var(--accent); font: inherit; font-weight: 600; cursor: pointer;
+}
+/* a warning: timestamps that have failed for a week */
+#hint.hint-warn { background: #3a2a1c; color: #f0c38f; border: 1px solid #6b4a2a; }
 
 /* 11px to grab, the thumb drawn 7px inside it (the border is see-through) */
 ::-webkit-scrollbar { width: 11px; height: 11px; }
@@ -1663,6 +1974,12 @@ body.bright #add-shelf-btn, body.bright #import-btn { color: #b4b4b4; border-col
 /* the thumb only paints while the pane is actively scrolling */
 .show-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.16); }
 .show-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.28); }
+/* a row that scrolls sideways (sideScroll in app.js): an edge with more
+   beyond it fades out, and a mouse dragging it shows it has hold */
+.edge-l { mask-image: linear-gradient(to right, transparent, #000 44px); }
+.edge-r { mask-image: linear-gradient(to left, transparent, #000 44px); }
+.edge-l.edge-r { mask-image: linear-gradient(to right, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; }
 /* bright mode is still a dark theme — thumbs stay light, just more present */
 body.bright .show-scrollbar::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.26); }
 body.bright .show-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, 0.4); }
@@ -1748,7 +2065,10 @@ body.bright .pop-menu button:disabled { color: #8a8a8a; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+    /* none, not 0.01ms: a duration on every element made inherited changes
+       (visibility) transition too, so a field shown and focused at once, as
+       Find in History's drawer, was still hidden and refused the focus */
+    transition: none !important; scroll-behavior: auto !important;
   }
   .book:hover, .new-book:hover { transform: none; }
 }
@@ -1819,6 +2139,7 @@ body.light {
 }
 /* the gold that sits under dark text keeps its own light shade */
 body.light .btn-gold, body.light .stats-row button { background: #c9a86a; color: #191919; }
+body.light .btn-gold:disabled { background: #e4e0d8; color: #9a958b; }
 
 /* the shelf */
 body.light #author-chip:hover, body.light .shelf-label:focus { color: #1c1a17; }
@@ -1852,6 +2173,32 @@ body.light .page-sheet .ps-name { color: #3f3b35; }
 body.light .page-sheet .ps-done { border-color: #a39d92; color: #2b2926; background: rgba(255,255,255,0.55); }
 body.light .page-sheet .ps-done:hover { border-color: var(--accent); color: var(--accent); }
 body.light .ps-paper { box-shadow: 0 20px 60px rgba(0,0,0,0.22); }
+body.light .ps-paper.kind-history { color: #2b2926; }
+body.light .hs-list, body.light .hs-foot { border-color: #dcd7ce; }
+body.light .hs-ch, body.light .hs-controls button { color: #3f3b35; }
+body.light .hs-ch:hover { background: rgba(0,0,0,0.04); }
+body.light .hs-ch[aria-selected="true"] { background: rgba(0,0,0,0.06); color: var(--accent); }
+body.light .hs-ch-when, body.light .hs-list-head, body.light .hs-ch:disabled { color: #8a857a; }
+body.light .hs-when { color: #6a665e; }
+body.light .hs-stamped { color: #2f7d6d; }
+body.light .hs-part button { background: #fbfaf8; border-color: #dcd7ce; color: #3f3b35; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+body.light .hs-bottom { border-color: #dcd7ce; }
+body.light .hs-tile { border-color: #dcd7ce; color: #6a665e; }
+body.light .hs-tile:hover { border-color: #b9b4a8; color: #2b2926; }
+body.light .hs-tile[aria-selected="true"] { border-color: var(--accent); color: var(--accent); }
+body.light .hs-q { border-color: #cfcac0; color: #2b2926; }
+body.light .hs-q:focus { border-color: var(--accent); }
+body.light .hs-opt { color: #8a857c; }
+body.light .hs-opt:hover { color: #2b2926; }
+body.light .hs-opt[aria-pressed="true"] { color: var(--accent); border-color: #cfcac0; background: rgba(0,0,0,0.04); }
+body.light .hs-results { border-color: #dcd7ce; }
+body.light .hs-find-note, body.light .hs-find-stop { color: #6a665e; }
+body.light .hs-find-stop { border-color: #cfcac0; }
+body.light .hs-controls button { border-color: #cfcac0; }
+body.light .hs-head { background: #1c1a17; box-shadow: 0 0 0 1px rgba(255,255,255,0.5); }
+body.night .hs-head { background: #f4f1ea; }
+body.light .hs-foot button { background: #fbfaf8; border-color: #dcd7ce; color: #3f3b35; }
+body.light .hs-badge, body.light .hs-tip { background: #fbfaf8; border-color: #dcd7ce; color: #2b2926; }
 
 /* dialogs */
 body.light .modal-backdrop { background: rgba(60,55,45,0.28); }
@@ -1860,6 +2207,10 @@ body.light .modal { border-color: #dcd7ce; box-shadow: 0 18px 60px rgba(0,0,0,0.
 body.light .font-picker .modal { box-shadow: 0 8px 30px rgba(0,0,0,0.16); }
 body.light .modal input { background: #fff; border-color: #cfcac0; color: #1c1a17; }
 body.light .modal input:focus { border-color: var(--accent); }
+body.light .ex-chapters { background: #fff; border-color: #cfcac0; }
+body.light .ex-chapters::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.05); }
+body.light .ex-chapters::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, 0.22); }
+body.light .ex-chapters::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, 0.36); }
 body.light .btn-quiet { color: #5f5b53; }
 body.light .btn-quiet:hover { color: #1c1a17; }
 /* File → Export → Manuscript Format… (app.js, MANUSCRIPT FORMAT) */
@@ -1933,6 +2284,7 @@ body.light #searchbar input:focus { border-color: var(--accent); }
 body.light #searchbar button { border-color: #d6d1c7; color: #5a564e; }
 body.light #searchbar button:hover { color: var(--accent); border-color: var(--accent); }
 body.light #hint { background: #2b2926; color: #f0ede7; box-shadow: 0 3px 14px rgba(0,0,0,0.2); }
+body.light #hint.hint-warn { background: #fbf0e2; color: #7a4517; border-color: #e0b98a; }
 
 /* Goals, the shortcuts */
 body.light .stats-row input, body.light .stats-row select { background: #fff; border-color: #cfcac0; color: #1c1a17; }
@@ -2105,7 +2457,7 @@ body.night #paper.script #chapters { box-shadow: 0 4px 30px rgba(0,0,0,0.7); }
 .sp-geom > p.sp-heading, .sp-narrow > p.sp-heading,
 .sp-geom > p.sp-shot, .sp-narrow > p.sp-shot { font-weight: bold; }
 /* …and underlined too, for the studios that want it (Format menu) */
-#paper.sp-uline .sp-geom > p.sp-heading, #paper.sp-uline .sp-narrow > p.sp-heading { text-decoration: underline; }
+:is(#paper, .hs-paper).sp-uline .sp-geom > p.sp-heading, :is(#paper, .hs-paper).sp-uline .sp-narrow > p.sp-heading { text-decoration: underline; }
 /* two blank lines above a scene heading, and a shot, which is a heading
    without INT./EXT. (SP_BEFORE in app.js) */
 .sp-geom > p.sp-heading:not(:first-child), .sp-geom > p.sp-shot:not(:first-child) { margin-top: 2em; }
@@ -2179,6 +2531,17 @@ body.night #paper.script #chapters { box-shadow: 0 4px 30px rgba(0,0,0,0.7); }
 #paper.script.narrow #chapters { padding: 28px 18px 60px; box-shadow: none; }
 .sp-narrow { font-family: var(--sp-font); font-size: 1em; line-height: 1.3; --ind: 0em; }
 #paper.script .chapter-body.sp-narrow { font-size: 1em; line-height: 1.3; }
+/* a script in Writing History: its page as the editor sets it (draw()
+   in the WRITING HISTORY section toggles these), its own type size
+   scaled to the pane, Courier, the script's margins, no chapter heading */
+.hs-scroll.hs-script-scroll { container-type: inline-size; }
+.hs-paper.hs-script { width: 51em; max-width: none; font-size: min(calc(var(--page-w) / 51), calc((100cqw - 48px) / 51)); }
+.hs-paper.hs-script .sheet { padding: 6em 5.7em 6em 9em; margin-bottom: 44px; }
+.hs-paper.hs-script .chapter-head { display: none; }
+.hs-paper.hs-script .rp-body.sp-geom { font-size: 1em; line-height: 1em; }
+.hs-paper.hs-script .rp-body.sp-narrow { font-size: 1em; line-height: 1.3; }
+.hs-paper.hs-script.hs-sp-narrow { font-size: 15px; width: calc(100% - 16px); }
+.hs-paper.hs-script.hs-sp-narrow .sheet { padding: 28px 18px 60px; }
 .sp-narrow > p { margin: 1.3em 0 0; text-indent: 0 !important; white-space: pre-wrap; overflow-wrap: anywhere; position: relative; }
 .sp-narrow > p:first-child { margin-top: 0; }
 .sp-narrow > p.sp-dialogue, .sp-narrow > p.sp-paren { margin-top: 0; }
@@ -2411,9 +2774,10 @@ body.light #notes-outline { color: #6f6b63; }
 /* ---------- footnotes (FOOTNOTES in app.js) ---------- */
 /* the number is the page's own count, one series through the book (as the
    chapter lists and every export number them), never saved */
-#chapters { counter-reset: neo-fn; }
-.chapter-body .fn { counter-increment: neo-fn; cursor: pointer; }
-.chapter-body .fn::after {
+#chapters, .hs-paper { counter-reset: neo-fn; }
+.chapter-body .fn { cursor: pointer; }
+:is(.chapter-body, .rp-body) .fn { counter-increment: neo-fn; }
+:is(.chapter-body, .rp-body) .fn::after {
   content: counter(neo-fn); color: var(--accent);
   font: 600 0.62em/0 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   vertical-align: super; padding: 0 1px 0 0.5px; font-style: normal;
@@ -2446,6 +2810,19 @@ body.light #notes-outline { color: #6f6b63; }
 }
 .fn-row { padding: 2px 0; cursor: pointer; border-radius: 3px; outline: none; }
 .fn-row:hover, .fn-row:focus-visible { background: color-mix(in srgb, var(--accent) 9%, var(--paper)); }
+/* History's and the exported page's (NeoSheet.footnoteList): the same, read
+   only, written for .rp-chapter so sheetPageCss sends them to the page */
+.rp-chapter > .fn-list {
+  margin: 2.4em 0 0; padding-top: 0.8em; position: relative;
+  font-family: var(--body-font); line-height: 1.5; color: var(--ink);
+  font-size: calc(var(--editor-size, 17px) * 0.8 * var(--page-zoom, 1));
+}
+.rp-chapter > .fn-list::before {
+  content: ''; position: absolute; top: 0; left: 0; width: 30%;
+  border-top: 1px solid color-mix(in srgb, var(--ink) 25%, var(--paper));
+}
+.rp-chapter > .fn-list .fn-row { padding: 2px 0; cursor: default; background: none; }
+.rp-chapter > .fn-list .fn-n { color: var(--accent); font: 600 0.75em -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; margin-right: 8px; }
 .fn-row .fn-n { color: var(--accent); font: 600 0.75em -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; margin-right: 8px; }
 
 /* Korean interface. Hangul breaks between any two letters unless told to

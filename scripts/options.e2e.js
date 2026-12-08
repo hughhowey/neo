@@ -24,7 +24,7 @@ const lib = path.join(tmp, 'NEO Library');
 fs.mkdirSync(lib);
 // a writer from before the switch who uses nothing behind it
 fs.writeFileSync(path.join(lib, 'library.json'), JSON.stringify({
-  authorName: '', penNames: [], firstRunDone: true, pageTheme: 'night',
+  authorName: '', penNames: [], firstRunDone: true, proveWriting: false, pageTheme: 'night',
   shelves: [{ id: 'shelf-1', name: 'Works in Progress', bookIds: [] }]
 }));
 const loadFile = BrowserWindow.prototype.loadFile;
@@ -247,6 +247,40 @@ test('Options settings: Markdown emphasis and the interface size', async () => {
   // Esc closes it
   await js(`document.querySelector('.options-modal').closest('.modal-backdrop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   assert.equal(await js(`!!document.querySelector('.options-modal')`), false);
+});
+
+test('Options: Writing History’s level is there, and the File menu follows it', async () => {
+  const level = (v) => js(`(() => { try { const s = document.querySelector('.options-modal [data-opt="historyLevel"]'); if (!s) return 'missing'; const v = ${JSON.stringify(v || '')}; if (v) { s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); } return s.value; } catch (err) { return "ERR " + err.message; } })()`);
+  // File → Writing History… is there only while it records; the setting itself is only in Options
+  const fileHas = (label) => Menu.getApplicationMenu().items.find((x) => x.label === 'File').submenu.items.some((x) => x.label === label);
+  assert.equal(fileHas('Record Writing History'), false, 'no setting in the File menu');
+  await openOpts();
+  assert.equal(await level(), 'record');
+  assert.equal(await level('off'), 'off');
+  await tick(400);
+  assert.equal(onDisk().recordWriting, false);
+  assert.equal(fileHas('Writing History…'), false, 'the menu follows');
+  await closeOpts();
+  await openOpts();
+  assert.equal(await level(), 'off');
+  assert.equal(await level('record'), 'record');
+  await tick(400);
+  assert.equal(onDisk().recordWriting, true);
+  assert.equal(onDisk().proveWriting, false);
+  assert.equal(fileHas('Writing History…'), true);
+  // Record and Timestamp asks first; a no leaves it as it was
+  await level('timestamp');
+  await tick(300);
+  assert.equal(await js(`document.querySelectorAll('.modal-backdrop').length > 1`), true, 'the consent is asked');
+  await js(`(() => { const all = document.querySelectorAll('.modal-backdrop'); const top = all[all.length - 1]; const b = Array.from(top.querySelectorAll('button')).find((x) => !x.classList.contains('btn-gold')) || top.querySelector('button'); b.click(); })()`);
+  await tick(300);
+  assert.equal(await level(), 'record');
+  assert.notEqual(onDisk().proveWriting, true);
+  // Timestamp Services… opens its own window
+  await js(`document.querySelector('.options-modal [data-opt-act="tsa"]').click()`);
+  await tick(400);
+  assert.equal(await js(`!!document.querySelector('.options-modal')`), false);
+  await js(`document.querySelectorAll('.modal-backdrop').forEach((b) => b.remove())`);
 });
 
 async function main() {
