@@ -295,7 +295,7 @@ button { font: inherit; cursor: pointer; }
 .book .b-line { display: block; white-space: nowrap; line-height: 1; }
 .book .b-author {
   font-family: 'NEO Josefin', 'Helvetica Neue', sans-serif; font-weight: 600;
-  font-size: 7.5px; text-transform: uppercase; letter-spacing: 1.6px; text-align: center;
+  font-size: calc(7.5px / var(--cover-text-scale, 1)); text-transform: uppercase; letter-spacing: 1.6px; text-align: center;
   margin-top: 7px; opacity: 0.9;
 }
 /* ink — the title and the author line each take their own from the art beneath them */
@@ -305,7 +305,7 @@ button { font: inherit; cursor: pointer; }
 .book.cv-dark .b-title { text-shadow: 0 1px 4px rgba(255,255,255,0.3); }
 .book.cv-au-light .b-author { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
 .book.cv-au-dark .b-author { color: #141414; opacity: 0.8; }
-.book.cv-au-long .b-author { letter-spacing: 0.8px; font-size: 6.5px; }
+.book.cv-au-long .b-author { letter-spacing: 0.8px; font-size: calc(6.5px / var(--cover-text-scale, 1)); }
 /* a small plate under the author line when the art beneath it is ambiguous */
 .book.cv-au-scrim .b-author { align-self: center; padding: 3px 6px 2px; border-radius: 2px; }
 .book.cv-au-scrim.cv-au-light .b-author { background: rgba(0,0,0,0.5); text-shadow: none; }

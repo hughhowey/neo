@@ -72,7 +72,14 @@ function wireChapterBody(body, chId) {
     // a script's lines keep their elements; a script pasted as text is read
     if (isScript() && spPaste(e, body, chId)) return;
     e.preventDefault();
-    insertClip(e.clipboardData);
+    // a large block pasted in is not today's writing
+    const clip = e.clipboardData;
+    pasteOffTheDay(clip.getData('text/plain'), () => insertClip(clip));
+  });
+  // what a cut takes from today comes back if the same words are pasted
+  // back in: a scene moved is neither written nor cut
+  body.addEventListener('cut', () => {
+    if (!isScript()) noteCut(String(window.getSelection() || ''));
   });
   // Text dragged in from another app (a browser, Word) is cleaned the same
   // way as a paste, instead of landing with its fonts, colours and links.
@@ -89,7 +96,8 @@ function wireChapterBody(body, chId) {
       sel.removeAllRanges();
       sel.addRange(at);
     }
-    insertClip(e.dataTransfer);
+    const data = e.dataTransfer;
+    pasteOffTheDay(data.getData('text/plain'), () => insertClip(data));
   });
   function insertClip(data) {
     writeOverGhost(); // pasted words over a gray note are prose, like typed ones
