@@ -66,9 +66,14 @@ function showFirstRun() {
   });
 
   // Step 2: fonts, with a WYSIWYG sample
+  // a drop cap style, or none: the sample opens on an ordinary letter
+  const showCap = (key) => {
+    $('#fr-sample-text').classList.toggle('no-cap', key === 'none');
+    if (DROPCAP_FONTS[key]) document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[key]);
+  };
   function preview() {
     document.documentElement.style.setProperty('--body-font', BODY_FONTS[picked.body]);
-    document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[picked.dropcap]);
+    showCap(picked.dropcap);
   }
   function buildFontStep() {
     const bodyRow = $('#fr-bodyfonts');
@@ -89,15 +94,17 @@ function showFirstRun() {
     }
     const capRow = $('#fr-dropcaps');
     capRow.innerHTML = '';
-    const caps = { literary: t('Literary'), fantasy: t('Fantasy'), scifi: t('Sci-Fi') };
+    const caps = { literary: t('Literary'), fantasy: t('Fantasy'), scifi: t('Sci-Fi'), none: t('None') };
     // an A of the alphabet the sample is written in, so each button shows
     // the drop cap the writer will get (Cyrillic letters come from other faces)
     const capA = /\p{Script=Cyrillic}/u.test($('#fr-sample-text').textContent) ? 'А' : 'A';
     for (const key of Object.keys(caps)) {
       const b = document.createElement('button');
       b.className = 'fr-font' + (picked.dropcap === key ? ' sel' : '');
-      b.innerHTML = `<span class="fr-cap" style="font-family:${DROPCAP_FONTS[key].replace(/"/g, '&quot;')}">${capA}</span>${caps[key]}`;
-      b.onmouseenter = () => { document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[key]); };
+      b.innerHTML = DROPCAP_FONTS[key]
+        ? `<span class="fr-cap" style="font-family:${DROPCAP_FONTS[key].replace(/"/g, '&quot;')}">${capA}</span>${caps[key]}`
+        : caps[key];
+      b.onmouseenter = () => showCap(key);
       b.onmouseleave = preview;
       b.onclick = () => {
         picked.dropcap = key;
@@ -1187,7 +1194,7 @@ function bookTile(meta, opts = {}) {
     bar.firstElementChild.style.width = pct + '%';
   }
   el.title = meta.wordGoal
-    ? t('{title} — {count} / {goal} words', { title: shownTitle(meta.title), count: meta.wordCount || 0, goal: meta.wordGoal })
+    ? (byChars() ? t('{title} — {count} / {goal} characters', { title: shownTitle(meta.title), count: meta.wordCount || 0, goal: meta.wordGoal }) : t('{title} — {count} / {goal} words', { title: shownTitle(meta.title), count: meta.wordCount || 0, goal: meta.wordGoal }))
     : shownTitle(meta.title);
   el.onclick = () => (opts.cover ? openTitlePage(opts.cover, meta) : openBook(meta.id));
   pressable(el, [el.title, meta.author ? t('by {author}', { author: meta.author }) : ''].filter(Boolean).join(', '));
@@ -1418,13 +1425,15 @@ async function saveCoverImage(meta) {
    always wins; the abstract is the fallback; painting never blocks typing. */
 
 const PAINT_AT = 1000;
+// counted in characters, twice as many: about as far into the story
+const paintAt = () => (byChars() ? PAINT_AT * 2 : PAINT_AT);
 const STALE_PAINT_MS = 10 * 60 * 1000; // a job that never came back
 
 function paintable(meta) {
   if (!meta || meta.coverImage) return false; // the writer's own art is never painted over
   if (isScript(meta)) return false; // a script is card stock
   if (meta.kind) return false; // a bound book's pages show no cover of their own
-  if ((meta.wordCount || 0) < PAINT_AT) return false;
+  if ((meta.wordCount || 0) < paintAt()) return false;
   const art = meta.coverArt;
   if (!art) return true;
   if (art.status === 'pending') return Date.now() - Date.parse(art.at || 0) > STALE_PAINT_MS;
@@ -1445,7 +1454,7 @@ async function requestPaint(meta, text) {
     if (!library.coverArtNudged) {
       library.coverArtNudged = true;
       await writeLibrary(library);
-      toast(t('This story just passed {n} words — add an API key under File → Cover Art… and NEO will paint it a cover.', { n: PAINT_AT }), 8000);
+      toast((byChars() ? t('This story just passed {n} characters — add an API key under File → Cover Art… and NEO will paint it a cover.', { n: paintAt() }) : t('This story just passed {n} words — add an API key under File → Cover Art… and NEO will paint it a cover.', { n: PAINT_AT })), 8000);
     }
     return;
   }
@@ -1504,7 +1513,7 @@ function markPainting(bookId, on) {
 // abstract, or paint a fresh one from the text
 async function refreshCover(meta, el) {
   const mode = coverMode(meta);
-  const enough = (meta.wordCount || 0) >= PAINT_AT;
+  const enough = (meta.wordCount || 0) >= paintAt();
   // a bound book's cover has no text of its own to paint from
   // (painting is behind Show More Features; a painting already made still shows)
   const hasKey = meta.kind !== 'cover' && featureOn('covers') && await window.neo.hasSecret(coverProvider());
@@ -1516,7 +1525,7 @@ async function refreshCover(meta, el) {
   if (hasKey) {
     options.push(enough
       ? { label: hasPainting(meta) ? t('Paint it again') : t('Paint a cover from the text'), desc: t('NEO reads the manuscript and paints a new cover. About a minute; a few cents.'), value: 'paint' }
-      : { label: t('Paint a cover from the text'), desc: t('Once the story passes {n} words.', { n: PAINT_AT }), value: 'nope' });
+      : { label: t('Paint a cover from the text'), desc: (byChars() ? t('Once the story passes {n} characters.', { n: paintAt() }) : t('Once the story passes {n} words.', { n: PAINT_AT })), value: 'nope' });
   }
   // a plain abstract with nothing else to offer just re-rolls
   const choice = options.length === 1 ? 'reroll' : await optionModal(t('Cover for “{title}”', { title: escHtml(shownTitle(meta.title)) }), null, options);

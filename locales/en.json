@@ -81,5 +81,41 @@
   "Snapshot taken, {time}: {n} chapters changed. It’s on the Darlings tab.": {
     "one": "Snapshot taken, {time}: {n} chapter changed. It’s on the Darlings tab.",
     "other": "Snapshot taken, {time}: {n} chapters changed. It’s on the Darlings tab."
+  },
+  "{n} characters": {
+    "one": "{n} character",
+    "other": "{n} characters"
+  },
+  "{n} characters · exported from NEO on {date}": {
+    "one": "{n} character · exported from NEO on {date}",
+    "other": "{n} characters · exported from NEO on {date}"
+  },
+  "{name}: {n} characters": {
+    "one": "{name}: {n} character",
+    "other": "{name}: {n} characters"
+  },
+  "ch. {ch}: {n} characters": {
+    "one": "ch. {ch}: {n} character",
+    "other": "ch. {ch}: {n} characters"
+  },
+  "Draft snapshot of “{title}” — {n} characters.": {
+    "one": "Draft snapshot of “{title}” — {n} character.",
+    "other": "Draft snapshot of “{title}” — {n} characters."
+  },
+  "from {label} · {date} · {n} characters": {
+    "one": "from {label} · {date} · {n} character",
+    "other": "from {label} · {date} · {n} characters"
+  },
+  "NEO draft — {title} — {n} characters — {date}": {
+    "one": "NEO draft — {title} — {n} character — {date}",
+    "other": "NEO draft — {title} — {n} characters — {date}"
+  },
+  "Sprint complete — {n} characters. Well earned.": {
+    "one": "Sprint complete — {n} character. Well earned.",
+    "other": "Sprint complete — {n} characters. Well earned."
+  },
+  "Sprint ended — {n} characters in {min} min": {
+    "one": "Sprint ended — {n} character in {min} min",
+    "other": "Sprint ended — {n} characters in {min} min"
   }
 }

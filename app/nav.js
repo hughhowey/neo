@@ -136,7 +136,7 @@ function renderNav() {
     // from the keyboard, the row is the chapter's button (F6 reaches the pane)
     pressable(rowEl, [
       item.querySelector('.n-label').textContent,
-      story ? t('{n} words', { n: words }) : '',
+      story ? countLabel(words) : '',
       flagged ? t('Unresolved placeholder') : ''
     ].filter(Boolean).join(', '));
     list.appendChild(gap(i));
