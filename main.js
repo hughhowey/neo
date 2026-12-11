@@ -2446,8 +2446,13 @@ async function importFile(fp) {
     return chapters;
   };
 
+  // Chinese and Japanese put no space between words: each of their
+  // characters counts as one, so a chapter of theirs isn't one "word" a
+  // paragraph and taken for confetti
+  const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+  const units = (s) => (s.match(CJK) || []).length + s.replace(CJK, ' ').split(/\s+/).filter(Boolean).length;
   const countAllWords = (list) =>
-    list.reduce((n, ch) => n + ch.paras.reduce((m, p) => m + (p.text ? p.text.trim().split(/\s+/).length : 0), 0), 0);
+    list.reduce((n, ch) => n + ch.paras.reduce((m, p) => m + (p.text ? units(p.text) : 0), 0), 0);
 
   // First pass trusts page breaks. Some word processors sprinkle page-break
   // formatting on every paragraph, exploding a story into confetti — if the

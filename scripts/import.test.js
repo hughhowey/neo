@@ -113,6 +113,17 @@ describe('import', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(r.chapters.map((c) => c.role || null))), ['prologue', null, null, null, 'epilogue']);
   });
 
+  test('a Japanese manuscript in page-broken chapters keeps them: its characters, not its spaces, say they are no confetti', async () => {
+    const para = '雨は朝から降りつづいていた。港の灯りがにじみ、船はひとつずつ戻ってきた。'.repeat(4);
+    const chapters = Array.from({ length: 7 }, (_, i) => [
+      `<w:p><w:r><w:br w:type="page"/><w:t>${para}${i}</w:t></w:r></w:p>`,
+      `<w:p><w:r><w:t>${para}</w:t></w:r></w:p>`,
+      `<w:p><w:r><w:t>${para}</w:t></w:r></w:p>`
+    ].join(''));
+    const r = await importOne('ja-pages.docx', await docx(chapters));
+    assert.equal(r.chapters.length, 7);
+  });
+
   test('Word in another language: a localized heading style still starts a chapter', async () => {
     const r = await importOne('de.docx', await docx([
       '<w:p><w:pPr><w:pStyle w:val="berschrift1"/></w:pPr><w:r><w:t>Der Anfang</w:t></w:r></w:p>',
