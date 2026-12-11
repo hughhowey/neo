@@ -2457,10 +2457,18 @@ body.light #notes-outline { color: #6f6b63; }
    faces keep their italics. */
 html:lang(ko) body { word-break: keep-all; overflow-wrap: break-word; font-synthesis-style: none; }
 html:lang(ko) #paper, html:lang(ko) .book { word-break: normal; }
-html:lang(ko) :is(#aux-paper h2, .pen-slot, .shelf-label, .shelf-bound-mark, .pt-label, .ps-name, .ps-label,
+html:is(:lang(ko), :lang(ja)) :is(#aux-paper h2, .pen-slot, .shelf-label, .shelf-bound-mark, .pt-label, .ps-name, .ps-label,
   .ol-part-name, #outline-views button, .ob-part, .ob-mark.ob-word, .ob-scene .ob-foot, .ob-held,
   #nav-head, .nav-item .n-label, #nav-pane.script .sp-scenes-head, .pop-menu .pm-title,
   #side-head, .sticky .s-ch, .stats-nums .lbl, .ms-modal legend, .snap-group, .snap-tag,
   .side-cards-title, .side-card-head, .notes-part, .ns-label, #notes-up, #notes-outline b) {
   letter-spacing: 0.04em;
 }
+
+/* Japanese interface. Kana and kanji break between any two letters, as
+   Japanese expects; strict line breaking keeps small kana, 。、 and closing
+   brackets off the start of a line (kinsoku). The small labels' wide
+   tracking is narrowed as for Korean, above. Japanese faces have no italic,
+   and a sheared one reads as a mistake, so kana and kanji stay upright, the
+   page included; Latin faces keep their italics. */
+html:lang(ja) body { line-break: strict; overflow-wrap: break-word; font-synthesis-style: none; }

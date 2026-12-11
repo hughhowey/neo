@@ -2295,12 +2295,18 @@ const CHAPTER_WORDS = new RegExp('^(' + [
   // ko: the number sits inside ("제3장", "제2부", a serial's "제12화"). A bare
   // "3장" only as the whole line: "3장 남았다." is prose
   '프롤로그', '에필로그', '서장', '종장',
-  '제\\s*(?:\\d{1,3}|[일이삼사오육칠팔구십백]{1,4})\\s*[장부화]', '\\d{1,3}\\s*[장화]\\s*$'
+  '제\\s*(?:\\d{1,3}|[일이삼사오육칠팔구십백]{1,4})\\s*[장부화]', '\\d{1,3}\\s*[장화]\\s*$',
+  // ja: "第三章", "第2部", a serial's "第12話", in ASCII, full-width or kanji
+  // digits. No space sets a Japanese word apart, so a heading is the whole
+  // line or a space before its title: "第二部、彼は" and "序章のあと" are prose
+  '(?:プロローグ|エピローグ|序章|終章)(?=\\s|$)',
+  '第\\s*(?:\\d{1,3}|[０-９]{1,3}|[〇一二三四五六七八九十百千]{1,5})\\s*[章部話](?=\\s|$)',
+  '(?:\\d{1,3}|[０-９]{1,3})\\s*[章話]\\s*$'
 ].join('|') + ')(?![\\p{L}\\d])', 'iu');
 
 // A manuscript's own Prologue / Epilogue headings give those chapters their role
-const PROLOGUE_WORDS = /^(prologue|prólogo|prologo|prolog|proloog|prológus|prologus|프롤로그|서장)(?![\p{L}\d])/iu;
-const EPILOGUE_WORDS = /^(epilogue|épilogue|epílogo|epilogo|epilog|epiloog|epilógus|epilogus|에필로그|종장)(?![\p{L}\d])/iu;
+const PROLOGUE_WORDS = /^(prologue|prólogo|prologo|prolog|proloog|prológus|prologus|프롤로그|서장|プロローグ|序章)(?![\p{L}\d])/iu;
+const EPILOGUE_WORDS = /^(epilogue|épilogue|epílogo|epilogo|epilog|epiloog|epilógus|epilogus|에필로그|종장|エピローグ|終章)(?![\p{L}\d])/iu;
 
 // A text file in whatever it was saved as: UTF-8 (with or without its
 // mark), UTF-16 (Notepad's "Unicode"), or, when it isn't valid UTF-8, the

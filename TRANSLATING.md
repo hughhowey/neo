@@ -19,6 +19,7 @@ NEO currently speaks:
 | `ru` | Русский | complete, reviewed by a native speaker |
 | `uk` | Українська | complete, machine-assisted: native review welcome |
 | `hu` | Magyar | complete, reviewed by a native speaker |
+| `ja` | 日本語 | complete, machine-assisted: native review welcome |
 | `ko` | 한국어 | complete, machine-assisted: native review welcome |
 | `vi` | Tiếng Việt | complete |
 
@@ -100,7 +101,7 @@ So `fr-CA.json` is short: in Quebec, "courriel" instead of "e-mail", and no spac
 
 ## Typing in each language
 
-While writing, NEO sets the quotation marks of the language being written: the spellcheck language when one is chosen, otherwise NEO's own language. « » for French (with narrow no-break spaces), Spanish, Italian, European Portuguese, Russian and Ukrainian; „ “ for German; „ ” for Polish, Romanian and Hungarian; “ ” for English, Dutch, Brazilian Portuguese and Korean; ” ” for Swedish; » « for Danish. Swedish books set in »…» keep that style, and Danish books set in „…“ keep theirs. The apostrophe is always ’. French also gets a narrow no-break space before ; : ! ? (before : only in Canadian French). The table is `QUOTE_STYLES` in `app/`.
+While writing, NEO sets the quotation marks of the language being written: the spellcheck language when one is chosen, otherwise NEO's own language. « » for French (with narrow no-break spaces), Spanish, Italian, European Portuguese, Russian and Ukrainian; „ “ for German; „ ” for Polish, Romanian and Hungarian; “ ” for English, Dutch, Brazilian Portuguese and Korean; ” ” for Swedish; » « for Danish; 「 」 for Japanese, with 『 』 inside when ' is typed. Japanese sets its brackets straight after a letter, with no space to show which way a mark faces, so there the quotation still open in the paragraph decides; ' after a Latin letter stays an apostrophe. Swedish books set in »…» keep that style, and Danish books set in „…“ keep theirs. The apostrophe is always ’. French also gets a narrow no-break space before ; : ! ? (before : only in Canadian French). The table is `QUOTE_STYLES` in `app/`.
 
 A book that has settled on other guillemets keeps them: in a German novel set in »…«, or Swiss writing in «…», type the first mark by hand and NEO carries on in that style (`bookQuotes` in `app/`).
 
@@ -110,7 +111,9 @@ Imports recognize chapter headings in all these interface languages (`CHAPTER_WO
 
 Most fonts NEO bundles (the body fonts on Linux, the drop caps and the cover titles, in `fonts/`) have Latin letters only. For Russian, each has a companion under the same font name in `styles.css` that supplies the Cyrillic letters, so Latin text looks exactly as before. A language with letters of its own needs the same check: every bundled font, companions included, must carry them. Korean has them too: Noto Serif KR for the serif faces, Noto Sans KR for the sans ones, each cut down to Hangul (the syllables, the jamo and CJK punctuation) as one variable file, so every weight comes from it. Hanja still come from the system's fonts.
 
-Korean also changes how the interface sets its labels (the end of `styles.css`): words are kept whole when a line wraps, the wide letter-spacing of the small labels is narrowed, and Hangul is never slanted into a fake italic.
+Japanese has no companion yet: kana and kanji come from the system's fonts (Hiragino on a Mac, Yu Mincho and Yu Gothic on Windows, Noto CJK on most Linux). A Japanese subset is a much larger file than a Hangul one, because of the kanji.
+
+Korean also changes how the interface sets its labels (the end of `styles.css`): words are kept whole when a line wraps, the wide letter-spacing of the small labels is narrowed, and Hangul is never slanted into a fake italic. Japanese gets strict line breaking (no 。、 or closing bracket at the start of a line), the same narrower labels, and no fake italic either.
 
 ## For developers
 

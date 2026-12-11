@@ -107,6 +107,12 @@ describe('import', () => {
     assert.deepEqual(JSON.parse(JSON.stringify(r.chapters.map((c) => c.role || null))), ['prologue', null, null, 'epilogue']);
   });
 
+  test('Japanese headings: 第一章, 第２章, a bare 3章 line and プロローグ start chapters; lines that run on from them stay prose', async () => {
+    const r = await importOne('ja.txt', ['プロローグ', '雨が降っていた。', '第一章', '彼は旅に出た。', '第２章', '第二部、彼は戻った。', '3章', '序章のあとで眠った。', 'エピローグ', '終わった。', ''].join('\n'));
+    assert.deepEqual(texts(r), [['雨が降っていた。'], ['彼は旅に出た。'], ['第二部、彼は戻った。'], ['序章のあとで眠った。'], ['終わった。']]);
+    assert.deepEqual(JSON.parse(JSON.stringify(r.chapters.map((c) => c.role || null))), ['prologue', null, null, null, 'epilogue']);
+  });
+
   test('Word in another language: a localized heading style still starts a chapter', async () => {
     const r = await importOne('de.docx', await docx([
       '<w:p><w:pPr><w:pStyle w:val="berschrift1"/></w:pPr><w:r><w:t>Der Anfang</w:t></w:r></w:p>',

@@ -858,6 +858,14 @@ function quoteOpenIn(text, q, straight = '') {
 // marks open in the paragraph so far (quoteIsOpen).
 function typedQuote(key, before, q, sq, isOpen) {
   const last = before.slice(-1);
+  // Japanese sets 「…」 straight after a letter, with no space to tell an
+  // opening mark from a closing one: the quotation still open decides.
+  // ' between Latin letters stays an apostrophe (don’t).
+  const marks = key === '"' ? q : sq;
+  if (marks && marks.byCount) {
+    if (key === "'" && /\p{Script=Latin}/u.test(last)) return '’';
+    return isOpen(marks, key === '"' ? '"' : '') ? marks.close : marks.open;
+  }
   let opening = quoteOpensAfter(before);
   // after a dash, a quote usually closes speech that was cut off ("I was
   // just—"); it opens one only when no quotation is open in the paragraph
@@ -927,13 +935,15 @@ const QUOTE_STYLES = {
   hu: { open: '„', close: '”' },
   sv: { open: '”', close: '”' },
   da: { open: '»', close: '«' },                          // »…« (or „…“, kept by bookQuotes)
-  ko: { open: '“', close: '”', singles: true }            // ‘…’ inside, as in English
+  ko: { open: '“', close: '”', singles: true },           // ‘…’ inside, as in English
+  ja: { open: '「', close: '」', byCount: true, inner: { open: '『', close: '』', byCount: true } } // 『…』 inside
 };
 // The single quotation marks, where ' types them: English and Dutch ‘…’;
-// German ‚…‘, or ›…‹ in a book set in »…«, or ‹…› in Swiss «…» (#286).
-// Elsewhere ' is an apostrophe only.
+// German ‚…‘, or ›…‹ in a book set in »…«, or ‹…› in Swiss «…» (#286);
+// Japanese 『…』. Elsewhere ' is an apostrophe only.
 function singleQuotes(el) {
   const q = quoteStyle();
+  if (q.inner) return q.inner;
   if (q.singles) return { open: '‘', close: '’' };
   if (!writingLanguage().toLowerCase().startsWith('de')) return null;
   const d = bookQuotes(el).open.trim();
