@@ -32,21 +32,22 @@ function updateCounters() {
     const before = typeof book.wordCount === 'number' ? book.wordCount : total;
     book.wordCount = total;
     scheduleMetaSave();
-    if (before < PAINT_AT && total >= PAINT_AT && !(library.coverArt && library.coverArt.auto === false) && paintable(book)) {
+    if (before < paintAt() && total >= paintAt() && !(library.coverArt && library.coverArt.auto === false) && paintable(book)) {
       requestPaint(book, bookPlainText());
     }
   }
   trackDailyWords(total);
 }
 function updateBookCounters(total, wc) {
-  if (wordMode === 'book') setText(wc, t('{n} words', { n: total }));
+  if (wordMode === 'book') setText(wc, countLabel(total));
+  wc.title = byChars() ? t('Click to cycle book / chapter character count') : t('Click to cycle book / chapter word count');
   const cur = book.chapterOrder.includes(currentChapterId) ? currentChapterId : null;
   const solo = soloStory();
   if (wordMode !== 'book') {
     const n = cur ? chapterWords(cur) : 0;
     setText(wc, cur && chapterKind(cur) !== 'chapter'
-      ? t('{name}: {n} words', { name: chapterName(cur), n })
-      : t('ch. {ch}: {n} words', { ch: cur ? chapterNumber(cur) : 0, n }));
+      ? (byChars() ? t('{name}: {n} characters', { name: chapterName(cur), n }) : t('{name}: {n} words', { name: chapterName(cur), n }))
+      : (byChars() ? t('ch. {ch}: {n} characters', { ch: cur ? chapterNumber(cur) : 0, n }) : t('ch. {ch}: {n} words', { ch: cur ? chapterNumber(cur) : 0, n })));
   }
   const pos = $('#pos-counter');
   setText(pos, library.posMode === 'page'
@@ -152,12 +153,13 @@ function trackDailyWords(total) {
   if (sprint && total < sprint.startCount) sprint.startCount = total;
   const wordsToday = Math.max(0, book.dailyCounts[today].end - book.dailyCounts[today].start);
   const gc = $('#goal-counter');
+  gc.title = byChars() ? t('Today’s characters — click for goals, sprints, and your progress chart') : t("Today's words — click for goals, sprints, and your progress chart");
   if (sprint && !sprint.done) {
     const sprintWords = total - sprint.startCount;
     setText(gc, `⚡ ${fmtNum(sprintWords)} / ${fmtNum(sprint.target)}`);
     if (sprintWords >= sprint.target) {
       sprint.done = true;
-      toast(t('Sprint complete — {n} words. Well earned.', { n: sprintWords }), 6000);
+      toast((byChars() ? t('Sprint complete — {n} characters. Well earned.', { n: sprintWords }) : t('Sprint complete — {n} words. Well earned.', { n: sprintWords })), 6000);
     }
   } else {
     const goal = library.dailyGoal || 0;
@@ -168,10 +170,13 @@ function trackDailyWords(total) {
   }
 }
 
-// Pages, the way a manuscript counts them: 250 words to a page. The page
-// the caret is on counts the story's words before it.
+// Pages, the way a manuscript counts them: 250 words to a page, or the
+// Japanese manuscript sheet's 400 characters. The page the caret is on
+// counts the story's words before it.
 const WORDS_PER_PAGE = 250;
-const pageCount = (words) => Math.max(1, Math.ceil(words / WORDS_PER_PAGE));
+const CHARS_PER_PAGE = 400;
+const perPage = () => (byChars() ? CHARS_PER_PAGE : WORDS_PER_PAGE);
+const pageCount = (words) => Math.max(1, Math.ceil(words / perPage()));
 function currentPage(cur) {
   let before = 0;
   for (const chId of book.chapterOrder) {
@@ -190,7 +195,7 @@ function currentPage(cur) {
     }
     before += n;
   }
-  return Math.min(pageCount(bookWordCount()), Math.floor(before / WORDS_PER_PAGE) + 1);
+  return Math.min(pageCount(bookWordCount()), Math.floor(before / perPage()) + 1);
 }
 // click: chapter of chapters ↔ page of pages
 $('#pos-counter').onclick = () => {
@@ -868,7 +873,7 @@ async function renderSnapList() {
     const what = i === 0 ? t('The whole book') : s.changed ? t('{n} chapters changed since previous snapshot', { n: s.changed }) : t('No chapters changed since previous snapshot');
     const on = snapShown && snapShown.name === s.name;
     const b = item(s.kind === SNAP_KEPT ? 'snap-k' : 'snap-a', when, snapWhy(s.kind) + ' · ' + what, on, () => showSnapshot(s.name));
-    b.title = t('{n} words', { n: s.words });
+    b.title = countLabel(s.words);
     // right-click (or Delete on the focused one) takes a snapshot away (#581)
     b.addEventListener('contextmenu', async (e) => {
       e.preventDefault();

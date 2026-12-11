@@ -115,6 +115,10 @@ Japanese has no companion yet: kana and kanji come from the system's fonts (Hira
 
 Korean also changes how the interface sets its labels (the end of `styles.css`): words are kept whole when a line wraps, the wide letter-spacing of the small labels is narrowed, and Hangul is never slanted into a fake italic. Japanese gets strict line breaking (no 。、 or closing bracket at the start of a line), the same narrower labels, and no fake italic either.
 
+## Counting characters
+
+Japanese and Chinese put no space between words, so a count of words means nothing there; their writers count characters. Options → Count switches every count in NEO between words and characters (every character but spaces and line breaks; a page is 400 of them, the Japanese manuscript sheet). A Japanese or Chinese interface starts on characters. Each string that shows a count has a characters twin (`{n} characters` beside `{n} words`): translate both.
+
 ## For developers
 
 The English text is the key. In the window (`app/`) and the main process (`main.js`), wrap every string a writer can see:

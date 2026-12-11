@@ -489,7 +489,7 @@ function boardAddCard(board) {
   board.appendChild(add);
 }
 
-const cardWords = (n) => (n ? t('{n} words', { n: n.toLocaleString() }) : '');
+const cardWords = (n) => (n ? countLabel(n.toLocaleString()) : '');
 const quoted = (s) => '“' + (s.length > 220 ? s.slice(0, 220).trim() + '…' : s) + '”';
 
 function chapterCard(chId, opening, solo) {
@@ -2135,7 +2135,7 @@ function renderLooseCards() {
       if (!c.text) text.textContent = c.title || (first.length > 120 ? first.slice(0, 117) + '…' : first);
       const n = document.createElement('div');
       n.className = 'ob-held';
-      n.textContent = t('{n} words', { n: (c.words || countWords(holder.textContent)).toLocaleString() });
+      n.textContent = countLabel((c.words || countWords(holder.textContent)).toLocaleString());
       card.appendChild(n);
       cell.dataset.held = c.held || 'section';
     }
@@ -2775,7 +2775,7 @@ function renderDarlings() {
     const meta = document.createElement('div');
     meta.className = 'd-meta';
     const when = fmtDate(d.date);
-    meta.innerHTML = `<span>${t('from {label} · {date} · {n} words', { label: d.chapterLabel, date: when, n: countWords(d.text) })}</span>
+    meta.innerHTML = `<span>${(byChars() ? t('from {label} · {date} · {n} characters', { label: d.chapterLabel, date: when, n: countWords(d.text) }) : t('from {label} · {date} · {n} words', { label: d.chapterLabel, date: when, n: countWords(d.text) }))}</span>
       <span><button class="d-restore">${t('Restore')}</button> <button class="d-del">${t('Delete forever')}</button></span>`;
     meta.querySelector('.d-restore').onclick = () => restoreDarling(d.id);
     meta.querySelector('.d-del').onclick = async () => {

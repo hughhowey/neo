@@ -390,7 +390,7 @@ async function printPaperback() {
   const d = bookExportData();
   opts.alsoBy = opts.alsoByText ? opts.alsoByText.split('\n') : [];
   opts.reviewWords = opts.reviewText || reviewDefault;
-  const words = d.sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + countWords(p.text || ''), 0), 0);
+  const words = d.sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + wordsOf(p.text || ''), 0), 0); // the trim's words to a page
   const per = (PRINT_TRIMS.find((x) => x.id === opts.trim) || PRINT_TRIMS[0]).perPage;
   toast(t('Setting the pages…'), 600000);
   printPaperback.busy = true;
@@ -761,7 +761,7 @@ ${opts.cover ? `<div class="coverpage"><img src="data:${opts.cover.mime};base64,
 ${d.subtitle ? `<p class="sub">${escHtml(d.subtitle)}</p>` : ''}
 <p class="auth">${escHtml(d.author)}</p></div>
 ${body}
-${opts.stamp ? `<p class="prov">${t('{n} words · exported from NEO on {date}', { n: total, date: stamp })}</p>` : ''}
+${opts.stamp ? `<p class="prov">${(byChars() ? t('{n} characters · exported from NEO on {date}', { n: total, date: stamp }) : t('{n} words · exported from NEO on {date}', { n: total, date: stamp }))}</p>` : ''}
 </body></html>`;
 }
 
@@ -1871,9 +1871,9 @@ async function doEmailDraft() {
     if (!ok) return;
   }
   const total = bookWordCount();
-  const subject = t('NEO draft — {title} — {n} words — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) });
+  const subject = (byChars() ? t('NEO draft — {title} — {n} characters — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) }) : t('NEO draft — {title} — {n} words — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) }));
   const hash = await manuscriptHash();
-  const body = t('Draft snapshot of “{title}” — {n} words.', { title: shownTitle(book.title), n: total }) + '\n'
+  const body = (byChars() ? t('Draft snapshot of “{title}” — {n} characters.', { title: shownTitle(book.title), n: total }) : t('Draft snapshot of “{title}” — {n} words.', { title: shownTitle(book.title), n: total })) + '\n'
     + t('Sent from NEO on {date}.', { date: new Date().toLocaleString(NeoI18n.getLocale()) }) + '\n\n'
     + t('SHA-256 fingerprint of the manuscript text:') + `\n${hash}\n\n`
     + (library.emailMethod === 'gmail' || library.emailMethod === 'mailto'

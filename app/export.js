@@ -171,7 +171,7 @@ function manuscriptSections() {
   return sections.filter((s) => s.kind === 'chapter' || s.kind === 'part' || s.kind === 'epigraph').map((s) => ({
     kind: s.kind, heading: s.heading || '', partTitle: s.partTitle || '',
     paras: s.paras.map((p) => ({ sceneBreak: p.sceneBreak, blank: !!p.blank, poetry: p.poetry, flush: p.flush, litrpg: !!p.litrpg, align: p.align, runs: p.runs || [] })),
-    words: s.paras.reduce((n, p) => n + (p.sceneBreak ? 0 : countWords(p.text || '')), 0)
+    words: s.paras.reduce((n, p) => n + (p.sceneBreak ? 0 : wordsOf(p.text || '')), 0) // the standard counts words, whatever NEO counts
   }));
 }
 // the name on the book, as NEO knows it ("Anonymous", the screen's stand-in

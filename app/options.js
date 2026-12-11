@@ -111,6 +111,11 @@ async function openOptions() {
               <option value="pantser"${library.writingStyle !== 'plotter' ? ' selected' : ''}>${t('Blank Page')}</option>
               <option value="plotter"${library.writingStyle === 'plotter' ? ' selected' : ''}>${t('Outline First')}</option>
             </select></label>
+          <label class="opt-row opt-select"><span class="opt-label">${t('Count')}</span>
+            <select data-opt="countUnit">
+              <option value="words"${!byChars() ? ' selected' : ''}>${t('Words')}</option>
+              <option value="chars"${byChars() ? ' selected' : ''}>${t('Characters')}</option>
+            </select></label>
           ${featureOn('exports') ? check('chapterTitles', !!library.exportCustomChapterTitles, t('Chapter titles only'), t('Exports show a chapter’s own title without “Chapter 7” before it.')) : ''}
         </section>
         <section>
@@ -157,6 +162,12 @@ async function openOptions() {
       library.writingStyle = on;
       await writeLibrary(library);
       if (window.neo.writingStyleState) window.neo.writingStyleState(library.writingStyle);
+      return;
+    }
+    if (opt === 'countUnit') {
+      library.countUnit = on; // saved even when it's the language's own, so it holds if the language changes
+      await writeLibrary(library);
+      countUnitChanged();
       return;
     }
     if (opt === 'chapterTitles') { library.exportCustomChapterTitles = !!on; await writeLibrary(library); return; }
