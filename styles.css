@@ -656,6 +656,7 @@ body.light .print-modal select, body.light .print-modal textarea { background: #
   font-size: 3.1em; float: left; line-height: 0.8;
   padding: 3px 7px 0 0; font-family: var(--dropcap-font);
 }
+#fr-sample-text.no-cap::first-letter { font: inherit; float: none; line-height: inherit; padding: 0; }
 .fr-fontrow { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .fr-font {
   background: var(--bg); border: 1px solid #3a3a3a; border-radius: 6px;
