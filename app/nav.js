@@ -386,22 +386,35 @@ function scheduleNavRefresh() {
   saveTimers.nav = setTimeout(renderNav, 1200);
 }
 
+// A pane wakes when the pointer rests at the window's edge, not when it only
+// passes through on the way to the manuscript's scrollbar (#604). Long enough
+// to tell the two apart, short enough to still feel immediate.
+const PANE_WAKE_MS = 150;
+
 // Hover behavior for both side panes:
 function wireHoverPane(hotzone, pane, isPinnable) {
   // (a menu opened from the Chapters pane keeps it open while it's up)
   const pinned = () => (isPinnable && pane.dataset.pinned === '1') ||
     (pane.id === 'nav-pane' && (chapterDragActive || !!document.querySelector('.pop-menu'))) ||
     (pane.id === 'side-pane' && $('#editor-view').classList.contains('darlings-tab')); // the snapshots stay
+  let wake = 0;
+  let over = false; // the pointer is resting in the hot zone
   hotzone.addEventListener('mouseenter', (e) => {
     if (e.buttons) return; // dragging something — stand down
-    pane.classList.add('open');
+    if (pane.classList.contains('open')) return;
+    over = true;
+    clearTimeout(wake);
+    wake = setTimeout(() => { if (over) pane.classList.add('open'); }, PANE_WAKE_MS);
   });
   hotzone.addEventListener('mouseleave', (e) => {
+    over = false;
+    clearTimeout(wake);
     if (pinned()) return;
     if (e.relatedTarget && pane.contains(e.relatedTarget)) return;
     pane.classList.remove('open');
   });
   pane.addEventListener('mouseleave', () => {
+    clearTimeout(wake);
     if (pinned()) return;
     pane.classList.remove('open');
   });
