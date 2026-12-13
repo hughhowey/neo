@@ -60,6 +60,42 @@ describe('paperback', () => {
     assert.equal(ctx.hyphenateHtml(html, 'ja'), html);
   });
 
+  // the pages are checked against the book: these are the words Paged.js's
+  // source and its laid-out pages hand over (main.js checks them before the
+  // PDF is saved, #595)
+  const lost = (src, out) => JSON.parse(JSON.stringify(ctx.printMissingBlocks(src, out)));
+
+  test('a paragraph the pages dropped is named, with the page the gap shows on', () => {
+    const src = [['a', 'Rain fell on the harbor.'], ['b', 'The paragraph that went missing entirely.'], ['c', 'And the last line.']];
+    const out = [['a', 3, 'Rain fell on the harbor.'], ['c', 4, 'And the last line.']];
+    assert.deepEqual(lost(src, out), [{ page: 3, text: 'The paragraph that went missing entirely.' }]);
+  });
+
+  test('a paragraph the pages hold only in part is a loss too', () => {
+    const text = 'The one paragraph whose words were lost halfway through the line.';
+    assert.deepEqual(lost([['a', text]], [['a', 9, 'The one paragraph whose words were']]), [{ page: 9, text }]);
+  });
+
+  test('hyphenation, a split over two pages and a break’s space are not lost words', () => {
+    // split at a soft hyphen: the layout draws its own hyphen at the break
+    assert.deepEqual(lost([['a', 'The extraordinary photographs of Washington']], [
+      ['a', 1, 'The extra\u00AD'], ['a', 2, '\u2011ordinary pho\u00ADto'], ['a', 3, '\u2011graphs of Washington']
+    ]), []);
+    // split at a space that went with the page it ended on
+    assert.deepEqual(lost([['b', 'the end of a line and the start of the next']], [
+      ['b', 4, 'the end of a line and'], ['b', 5, 'thestartofthenext']
+    ]), []);
+  });
+
+  test('a letter or two out of place is not a missing paragraph', () => {
+    assert.deepEqual(lost([['a', 'The harbor was quiet that morning.']], [['a', 2, 'The harbor was quiet that mornng.']]), []);
+  });
+
+  test('an empty chapter asks nothing of the pages', () => {
+    assert.deepEqual(lost(undefined, null), []);
+    assert.deepEqual(lost([['a', '']], []), []);
+  });
+
   test('the page box is written back exact, in the same number of bytes', () => {
     const pdf = Buffer.from('1 0 obj << /Type /Page /MediaBox [0 0 838.07996 630] >> endobj', 'latin1');
     const out = ctx.exactPageBox(pdf, 11.635, 8.75);
