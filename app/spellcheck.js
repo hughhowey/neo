@@ -136,13 +136,12 @@ function capitalSlips(el) {
     const lead = text.match(/^[\s"'“‘„«»(\[¿¡—–-]*/)[0].length;
     if (/\p{Ll}/u.test(text[lead] || '') && !/^\p{Ll}\./u.test(text.slice(lead, lead + 2))) mark(lead);
     // a letter after a full stop (not an ellipsis or an abbreviation)
-    const stop = /(?<!\.)\.\s+["'“‘„«(\[]?(\p{Ll})/gu;
+    const stop = /(?<!\.)\.\s+["'“‘„«(\[]?\p{Ll}/gu;
     let m;
     while ((m = stop.exec(text))) {
-      const before = text.slice(0, m.index).match(/([\p{L}.]+)$/u);
-      const word = before ? before[1].toLowerCase() : '';
-      if (CAPS_ABBREV.has(word) || /^\p{L}$/u.test(word)) continue; // Mr. smith, J. r. r.
-      mark(m.index + m[0].length - 1);
+      const at = m.index + m[0].length - 1;
+      if (!sentenceStarts(text.slice(0, at))) continue;
+      mark(at);
     }
     // English "i", "i'm", "i'd" … standing alone (not "i.e." or "(i)")
     if (english) {
