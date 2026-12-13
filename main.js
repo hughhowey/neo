@@ -1858,6 +1858,49 @@ function hyphenateHtml(html, lang) {
   });
 }
 
+// The pages have to hold every word the book gave them. Paged.js moves a
+// paragraph's tail from one page to the next as it splits; a split it can't
+// place leaves the words on neither page, and the PDF used to go out looking
+// whole while a paragraph was gone (#595). Each paragraph is compared by the
+// ref Paged.js gives its source — so a paragraph the pages dropped, or hold
+// only in part, is named with the page the gap falls on. Soft hyphens, the
+// hyphen the layout draws at a break and the spaces a break falls between are
+// taken out first: hyphenation is never mistaken for lost words.
+function printMissingBlocks(src, out) {
+  const clean = (s) => String(s == null ? '' : s).replace(/[\u00AD\u2011\u200B\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+  const pages = new Map();
+  for (const frag of Array.isArray(out) ? out : []) {
+    if (!Array.isArray(frag) || frag.length < 3) continue;
+    const [ref, page, text] = frag;
+    const at = pages.get(ref);
+    if (at) at.text += String(text || '');
+    else pages.set(ref, { page: +page || 1, text: String(text || '') });
+  }
+  const missing = [];
+  let nearby = 1; // where the last paragraph stood: the page a gap shows on
+  for (const block of Array.isArray(src) ? src : []) {
+    if (!Array.isArray(block) || block.length < 2) continue;
+    const want = clean(block[1]);
+    if (!want) continue;
+    const got = pages.get(block[0]);
+    if (got) nearby = got.page;
+    const have = clean(got && got.text);
+    if (want.replace(/ /g, '') === have.replace(/ /g, '')) continue; // the same letters, however the pages broke them
+    if (!have) { missing.push({ page: got ? got.page : nearby, text: want }); continue; }
+    // how much of the paragraph the pages don't hold: what stands either side
+    // of the loss is there, so a letter out of place is not a lost paragraph
+    const w = want.replace(/ /g, '');
+    const h = have.replace(/ /g, '');
+    let head = 0;
+    while (head < w.length && head < h.length && w[head] === h[head]) head++;
+    let tail = 0;
+    while (tail < w.length - head && tail < h.length - head && w[w.length - 1 - tail] === h[h.length - 1 - tail]) tail++;
+    if (w.length - head - tail >= 4) missing.push({ page: got ? got.page : nearby, text: want });
+    if (missing.length >= 50) break;
+  }
+  return missing;
+}
+
 // Lays a book out in pages and prints it. The window must be drawing (an
 // offscreen one is): Paged.js steps through animation frames, and a hidden
 // window stops them, which would leave the book a page short.
@@ -1876,7 +1919,22 @@ async function renderPaged(html, { width, height, plain = false }) {
   if (plain) {
     page = splice(page, '</body>', '<script>window.__neoPages = 1;</script>', true);
   } else {
-    page = splice(page, '</body>', '<script>window.PagedPolyfill.preview().then(() => { const pp = [...document.querySelectorAll(".pagedjs_page")]; const s = pp.findIndex((p) => p.querySelector(".pg1:not([data-split-from])")); if (s >= 0) pp.forEach((p, i) => { p.style.counterReset = "page " + (i >= s ? i - s + 1 : 0); p.style.counterIncrement = "none"; }); window.__neoPages = pp.length; }, (e) => { window.__neoPagedError = String(e && e.stack || e); });</script>', true);
+    page = splice(page, '</body>', `<script>window.PagedPolyfill.preview().then(() => {
+      const pp = [...document.querySelectorAll(".pagedjs_page")];
+      const s = pp.findIndex((p) => p.querySelector(".pg1:not([data-split-from])"));
+      if (s >= 0) pp.forEach((p, i) => { p.style.counterReset = "page " + (i >= s ? i - s + 1 : 0); p.style.counterIncrement = "none"; });
+      window.__neoPages = pp.length;
+      // what the pages were given and what they hold, paragraph by paragraph,
+      // for printMissingBlocks: the source keeps its refs in the template
+      // Paged.js made of it, and every page's clone carries the same ref
+      const textOf = (el) => { const c = el.cloneNode(true); c.querySelectorAll(".footnote, .fncall, [data-footnote-call]").forEach((n) => n.remove()); return c.textContent; };
+      const tpl = document.querySelector('template[data-ref="pagedjs-content"]');
+      const srcRoot = tpl ? tpl.content : document.body;
+      const src = [...srcRoot.querySelectorAll("p, h1, h2")].map((el) => [el.getAttribute("data-ref") || "", textOf(el)]);
+      const out = [...document.querySelectorAll(".pagedjs_pages .pagedjs_page_content p, .pagedjs_pages .pagedjs_page_content h1, .pagedjs_pages .pagedjs_page_content h2")]
+        .map((el) => { const pg = el.closest(".pagedjs_page"); return [el.getAttribute("data-ref") || "", pg && pg.dataset.pageNumber ? +pg.dataset.pageNumber : 0, textOf(el)]; });
+      window.__neoText = { src, out };
+    }, (e) => { window.__neoPagedError = String(e && e.stack || e); });</script>`, true);
     page = splice(page, '</head>', '<script>window.PagedConfig = { auto: false };</script><script>' + paged + '</script>', false);
   }
   fs.writeFileSync(tmp, page, 'utf8');
@@ -1892,12 +1950,13 @@ async function renderPaged(html, { width, height, plain = false }) {
     await within(60000, win.loadFile(tmp));
     const started = Date.now();
     let pages = 0;
+    let laid = null;
     // a long novel takes Paged.js a while: up to ten minutes before giving up
     while (Date.now() - started < 10 * 60 * 1000) {
       if (win.isDestroyed() || win.webContents.isCrashed()) throw new Error('Page layout stopped');
-      const st = await within(60000, win.webContents.executeJavaScript('[window.__neoPages || 0, window.__neoPagedError || ""]'));
+      const st = await within(60000, win.webContents.executeJavaScript('[window.__neoPages || 0, window.__neoPagedError || "", window.__neoText || null]'));
       if (st[1]) throw new Error('Page layout failed: ' + st[1].split('\n')[0]);
-      if (st[0]) { pages = st[0]; break; }
+      if (st[0]) { pages = st[0]; laid = st[2]; break; }
       await new Promise((resolve) => setTimeout(resolve, 150));
     }
     if (!pages) throw new Error('Page layout took too long');
@@ -1907,7 +1966,8 @@ async function renderPaged(html, { width, height, plain = false }) {
       pageSize: { width, height }, preferCSSPageSize: false, printBackground: true, margins: { marginType: 'none' },
       generateTaggedPDF: false, generateDocumentOutline: false
     }));
-    return { pdf: exactPageBox(pdf, width, height), pages };
+    const missing = printMissingBlocks(laid && laid.src, laid && laid.out);
+    return { pdf: exactPageBox(pdf, width, height), pages, missing, checked: laid && Array.isArray(laid.src) ? laid.src.length : 0 };
   } finally {
     try { fs.unlinkSync(tmp); } catch { /* already gone */ }
   }
@@ -2062,7 +2122,8 @@ async function makePaperback({ html, trim, paper, pagesGuess, title, author, def
   return {
     file: filePath, cover: coverPath, pages,
     spine: +(pages * KDP_PAPER[paper]).toFixed(3),
-    tooFew: pages < 24, tooMany: pages > KDP_MAX_PAGES[paper]
+    tooFew: pages < 24, tooMany: pages > KDP_MAX_PAGES[paper],
+    missing: result.missing || [], checked: result.checked || 0
   };
 }
 

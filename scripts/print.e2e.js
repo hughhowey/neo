@@ -1,11 +1,13 @@
-// End-to-end tests for a chapter's words on their way into an export: a
-// chapter file can hold a block that isn't a paragraph — NEO writes <p>s, but
-// books are plain files — and every word it holds belongs to the book (#595).
+// End-to-end tests for the paperback's pages: every word the book gives the
+// layout has to be in the pages it prints (#595). A chapter file can hold a
+// block that isn't a paragraph — NEO writes <p>s, but books are plain files —
+// and the laid-out pages are checked against the book before the PDF is
+// handed over, so a paragraph the layout lost can never go out silently.
 // NEO runs on a throwaway library. Run with `npm run test:e2e`.
 
 'use strict';
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -56,6 +58,56 @@ test('a chapter file that is not all paragraphs keeps its words (#595)', async (
   assert.deepEqual(r.quote, ['Quoted.', 'And a div.']);
   assert.deepEqual(r.gaps, ['a', 'b', 'c'], 'a word on its own between paragraphs is not a blank line');
   assert.match(r.markup, /^<p>a <b>bold<\/b> word<\/p>$/);
+});
+
+test('the paperback lays every paragraph of the book into its pages', async () => {
+  const to = path.join(tmp, 'print-pages.pdf');
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: to });
+  const r = await js(`(async () => {
+    const d = bookExportData();
+    const html = buildPrintHtml(d, { trim: '5.5x8.5', paper: 'cream', links: {}, alsoByText: '', reviewText: '', reviewWords: '' });
+    return window.neo.printPaperback({ html, trim: '5.5x8.5', paper: 'cream', language: d.language, pagesGuess: 40, title: d.title, author: d.author, defaultName: 'print-test' });
+  })()`);
+  assert.ok(r && r.pages > 0, JSON.stringify(r));
+  assert.ok(r.checked >= 10, 'the pages were compared, paragraph by paragraph: ' + JSON.stringify(r));
+  assert.deepEqual(r.missing, [], 'the pages hold every paragraph the book gave them');
+  assert.ok(fs.existsSync(to) && fs.statSync(to).size > 1000, 'the PDF is written');
+});
+
+test('a paragraph that came in a div reaches the pages too', async () => {
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(tmp, 'print-pages-div.pdf') });
+  const r = await js(`(async () => {
+    const body = document.querySelectorAll('.chapter-body')[0];
+    body.insertAdjacentHTML('beforeend', '<div>SMOKE TEST DIV PARAGRAPH</div>');
+    chapterHTML[book.chapterOrder[0]] = captureBody(body);
+    const d = bookExportData();
+    const html = buildPrintHtml(d, { trim: '5.5x8.5', paper: 'cream', links: {}, alsoByText: '', reviewText: '', reviewWords: '' });
+    const saved = await window.neo.printPaperback({ html, trim: '5.5x8.5', paper: 'cream', language: d.language, pagesGuess: 40, title: d.title, author: d.author, defaultName: 'print-test-div' });
+    return { html, missing: saved.missing };
+  })()`);
+  assert.match(r.html, /SMOKE TEST DIV PARAGRAPH/);
+  assert.deepEqual(r.missing, []);
+});
+
+test('a note at the foot of a page is not taken for a missing paragraph', async () => {
+  dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(tmp, 'print-pages-note.pdf') });
+  const r = await js(`(async () => {
+    const body = document.querySelectorAll('.chapter-body')[1];
+    const p = [...body.children].find((el) => el.tagName === 'P');
+    const text = [...p.childNodes].filter((n) => n.nodeType === 3).pop();
+    const range = document.createRange();
+    range.setStart(text, Math.min(12, text.data.length));
+    range.insertNode(footnoteMark('A note at the foot of its page.'));
+    chapterHTML[book.chapterOrder[1]] = captureBody(body);
+    const d = bookExportData();
+    const html = buildPrintHtml(d, { trim: '5.5x8.5', paper: 'cream', links: {}, alsoByText: '', reviewText: '', reviewWords: '' });
+    const saved = await window.neo.printPaperback({ html, trim: '5.5x8.5', paper: 'cream', language: d.language, pagesGuess: 40, title: d.title, author: d.author, defaultName: 'print-test-note' });
+    return { html, missing: saved.missing, checked: saved.checked };
+  })()`);
+  assert.match(r.html, /class="fncall"/);
+  assert.match(r.html, /class="footnote"/);
+  assert.ok(r.checked > 0);
+  assert.deepEqual(r.missing, []);
 });
 
 async function main() {
