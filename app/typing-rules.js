@@ -698,6 +698,25 @@ function capPendingResolve(body) {
   }
   selectChars(p.block, caret, caret);
 }
+// A run of three periods with whitespace between them (". . .", as typed) is
+// an ellipsis, so the full stop that closes it ends no sentence. NEO leaves
+// the dots as typed; only "..." becomes the single character.
+function endsWithSpacedEllipsis(text) {
+  return /\.(?:\s+\.){2,}\s*["'“‘„«(\[]?\s*$/.test(text);
+}
+
+// Does the text before the caret end where a sentence starts? At the
+// paragraph's opening, past quotes, brackets and dashes, or after a full stop
+// that closes neither an ellipsis nor a common abbreviation. capitalSlips
+// uses this rule too.
+function sentenceStarts(before) {
+  if (/^[\s"'“‘„«»(\[¿¡—–-]*$/.test(before)) return true;
+  if (endsWithSpacedEllipsis(before)) return false;
+  if (!/(?<!\.)\.\s+["'“‘„«(\[]?$/.test(before)) return false;
+  const word = (before.replace(/\.\s+["'“‘„«(\[]?$/, '.').match(/([\p{L}.]+)\.$/u) || [])[1] || '';
+  return !CAPS_ABBREV.has(word.toLowerCase()) && !/^\p{L}$/u.test(word);
+}
+
 function autoCapKey(e, body) {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.keyCode === 229) return;
   if (pressHoldOn) {
@@ -718,12 +737,7 @@ function autoCapKey(e, body) {
   const lang = writingLanguage();
   // a lowercase letter where a sentence starts
   if (e.key !== e.key.toLocaleUpperCase(lang) && /\p{L}/u.test(e.key)) {
-    let starts = /^[\s"'“‘„«»(\[¿¡—–-]*$/.test(before);
-    if (!starts && /(?<!\.)\.\s+["'“‘„«(\[]?$/.test(before)) {
-      const word = (before.replace(/\.\s+["'“‘„«(\[]?$/, '.').match(/([\p{L}.]+)\.$/u) || [])[1] || '';
-      starts = !CAPS_ABBREV.has(word.toLowerCase()) && !/^\p{L}$/u.test(word);
-    }
-    if (!starts) return;
+    if (!sentenceStarts(before)) return;
     if (pressHoldOn) { capPending = { block, at: before.length }; return; }
     e.preventDefault();
     const to = e.key.toLocaleUpperCase(lang);
