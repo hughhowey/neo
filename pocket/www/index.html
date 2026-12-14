@@ -250,6 +250,10 @@
         seg(t('Text size'), [[-1, t('Smaller')], [0, t('Reset')], [1, t('Larger')]], null, (v) => ({ type: 'fontSize', value: v })) +
         (script ? '' : seg(t('Drop cap'), [['literary', t('Literary')], ['fantasy', t('Fantasy')], ['scifi', t('Sci-Fi')], ['none', t('Off')]], fonts.dropcap || 'literary', (v) => ({ type: 'dropCap', value: v }))) +
         seg(t('Page'), [['night', t('Night')], ['paper', t('Paper')], ['light', t('Light')]], lib.pageTheme || 'night', (v) => ({ type: 'pageTheme', value: v })) +
+        (() => {
+          const oled = !!(window.pocketOledOn && window.pocketOledOn()) && (lib.pageTheme || 'night') === 'night';
+          return `<div class="pm-row"><span class="pm-label">${t('Pure black')}</span><span class="pm-seg"><button class="${oled ? 'on' : ''}" data-act="oled">${onOff(oled)}</button></span></div>`;
+        })() +
         tick(t('Brighter Interface'), document.body.classList.contains('bright'), { type: 'uiBright' }) +
         tick(t('Typewriter scrolling'), st.typewriter, { type: 'typewriter' }) +
         // (the dictionary is the desktop's choice, which comes along in library.json)
@@ -275,6 +279,15 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.act === 'close') { closeMenu(); return; }
+      if (b.dataset.act === 'oled') {
+        const lib = (typeof library !== 'undefined' && library) || {};
+        const cur = !!(window.pocketOledOn && window.pocketOledOn()) && (lib.pageTheme || 'night') === 'night';
+        const next = !cur;
+        if (window.pocketSetOled) window.pocketSetOled(next);
+        if (next && (lib.pageTheme || 'night') !== 'night') send({ type: 'pageTheme', value: 'night' });
+        setTimeout(buildMenu, 60);
+        return;
+      }
       if (b.dataset.act === 'keyboard') { window.pocketToggleSoftKeyboard(); buildMenu(); return; }
       if (b.dataset.msg) {
         const msg = JSON.parse(b.dataset.msg);
