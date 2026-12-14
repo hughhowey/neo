@@ -203,6 +203,37 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('pocketBack dismisses menus, search, and protects Vim mode before leaving the book', async () => {
+      await js(`document.getElementById('pocket-more').click()`);
+      await tick(100);
+      assert.equal(await js(`!document.getElementById('pocket-menu').hidden`), true);
+      assert.equal(await js(`window.pocketBack(false)`), true);
+      assert.equal(await js(`document.getElementById('pocket-menu').hidden`), true);
+
+      await js(`openSearch()`);
+      await tick(100);
+      assert.equal(await js(`!document.getElementById('searchbar').hidden`), true);
+      assert.equal(await js(`window.pocketBack(false)`), true);
+      assert.equal(await js(`document.getElementById('searchbar').hidden`), true);
+
+      await js(`(() => {
+        vimEnabled = true;
+        vimSetNav(false);
+        const ed = document.querySelector('.chapter-body');
+        ed.focus();
+      })()`);
+      assert.equal(await js(`window.pocketBack(true)`), true);
+      assert.equal(await js(`vimNav`), true, 'Esc switches Vim to moving mode');
+      assert.equal(await js(`!document.getElementById('editor-view').hidden`), true, 'still inside the book');
+      assert.equal(await js(`window.pocketBack(true)`), true);
+      assert.equal(await js(`!document.getElementById('editor-view').hidden`), true, 'Esc in Vim nav stays in the book');
+
+      await js(`(() => { vimEnabled = false; applyVim(); document.activeElement && document.activeElement.blur && document.activeElement.blur(); })()`);
+      assert.equal(await js(`window.pocketBack(false)`), true);
+      await until(`!document.getElementById('bookshelf-view').hidden`, 'back on shelf');
+      assert.deepEqual(errors, []);
+    });
+
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });
