@@ -203,6 +203,38 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('first-run font picker locks sample height so options stay steady on hover', async () => {
+      const jumped = await js(`(() => {
+        const prev = { name: library.authorName, pen: library.penNames, style: library.writingStyle };
+        showFirstRun();
+        document.querySelector('.fr-choice[data-style="pantser"]').click();
+        const row = document.getElementById('fr-bodyfonts');
+        const baseTop = row.getBoundingClientRect().top;
+        const tops = [];
+        for (const b of document.querySelectorAll('#fr-bodyfonts .fr-font, #fr-dropcaps .fr-font')) {
+          b.dispatchEvent(new MouseEvent('mouseenter'));
+          tops.push(row.getBoundingClientRect().top);
+          b.dispatchEvent(new MouseEvent('mouseleave'));
+          tops.push(row.getBoundingClientRect().top);
+        }
+        const firstBtn = document.querySelector('#fr-bodyfonts .fr-font:nth-child(2)');
+        firstBtn.click();
+        const keptNode = document.querySelector('#fr-bodyfonts .fr-font:nth-child(2)') === firstBtn;
+        const selected = firstBtn.classList.contains('sel');
+        document.getElementById('firstrun').hidden = true;
+        document.getElementById('fr-step1').hidden = false;
+        document.getElementById('fr-step2').hidden = true;
+        library.authorName = prev.name;
+        library.penNames = prev.pen;
+        library.writingStyle = prev.style;
+        applyFonts();
+        return { maxDelta: Math.max(...tops.map((y) => Math.abs(y - baseTop))), keptNode, selected };
+      })()`);
+      assert.equal(jumped.maxDelta, 0, 'font buttons must not shift vertically on hover');
+      assert.equal(jumped.keptNode, true, 'clicking a font updates selection in place');
+      assert.equal(jumped.selected, true);
+      assert.deepEqual(errors, []);
+    });
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });
