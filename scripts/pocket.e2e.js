@@ -203,6 +203,21 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('Notes button toggles side pane, pointer click closes unpinned panes, and Find opens from ⋯ sheet', async () => {
+      await js(`if (document.getElementById('editor-view').hidden) document.querySelector('.book').click()`);
+      await until(`!document.getElementById('editor-view').hidden && !!document.querySelector('.chapter-body')`, 'open book');
+      await js(`document.getElementById('pocket-notes').click()`);
+      assert.equal(await js(`document.getElementById('side-pane').classList.contains('open')`), true, 'Notes opens side pane');
+      await js(`document.getElementById('paper-scroll').dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))`);
+      assert.equal(await js(`document.getElementById('side-pane').classList.contains('open')`), false, 'clicking page closes unpinned side pane');
+      await js(`document.getElementById('pocket-more').click()`);
+      await tick(100);
+      await js(`document.querySelector('#pocket-menu-sheet [data-act="find"]').click()`);
+      await tick(100);
+      assert.equal(await js(`!document.getElementById('searchbar').hidden`), true, 'Find opens searchbar');
+      await js(`closeSearch()`);
+      assert.deepEqual(errors, []);
+    });
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });

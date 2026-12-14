@@ -128,6 +128,7 @@
         <span id="word-counter" data-i18n-title title="Click to cycle book / chapter word count"></span>
         <span id="zoom-control" hidden><button id="zoom-out">&#8722;</button><span id="zoom-level">100%</span><button id="zoom-in">+</button></span>
       </div>
+      <button id="pocket-notes" data-i18n-title title="Notes &amp; Comments" data-i18n-label="Notes &amp; Comments">&#9998;</button>
       <button id="pocket-more" data-i18n-title title="Format and goals" data-i18n-label="Format and goals">&#8943;</button>
     </footer>
 
@@ -199,8 +200,24 @@
     menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (longPressed) { longPressed = false; return; }
-      document.getElementById('side-pane').classList.remove('open');
-      document.getElementById('nav-pane').classList.toggle('open');
+      if (side.dataset.pinned !== '1') side.classList.remove('open');
+      if (nav.dataset.pinned === '1' && typeof pinPane === 'function') {
+        pinPane('nav', false);
+        nav.classList.remove('open');
+      } else {
+        nav.classList.toggle('open');
+      }
+    });
+    const notesBtn = document.getElementById('pocket-notes');
+    notesBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (nav.dataset.pinned !== '1') nav.classList.remove('open');
+      if (side.dataset.pinned === '1' && typeof pinPane === 'function') {
+        pinPane('side', false);
+        side.classList.remove('open');
+      } else {
+        side.classList.toggle('open');
+      }
     });
     // Edge swipes stand in for the desktop's mouse-over: from the left edge
     // for chapters, from the right edge for Notes & Comments. Swiping a pane
@@ -220,8 +237,8 @@
       if (Math.abs(dx) < PULL || dy > Math.abs(dx)) return;
       if (start.fromLeft && dx > 0) nav.classList.add('open');
       else if (start.fromRight && dx < 0) side.classList.add('open');
-      else if (dx < 0 && nav.classList.contains('open')) nav.classList.remove('open');
-      else if (dx > 0 && side.classList.contains('open')) side.classList.remove('open');
+      else if (dx < 0 && nav.classList.contains('open') && nav.dataset.pinned !== '1') nav.classList.remove('open');
+      else if (dx > 0 && side.classList.contains('open') && side.dataset.pinned !== '1') side.classList.remove('open');
       start = null;
     }, { passive: true });
     // ⋯ opens a sheet of the desktop's Format and View menus. Every row sends
@@ -262,11 +279,14 @@
           ? `<div class="pm-row"><span class="pm-label">${t('Export')}</span><span class="pm-seg pm-wrap">` +
             (script ? [['fountain', 'Fountain'], ['fdx', 'Final Draft']] : [['docx', 'Word'], ['epub', 'EPUB'], ...(typeof featureOn === 'function' && featureOn('exports') ? [['txt', t('Text')], ['md', 'Markdown'], ['html', 'HTML']] : [])]).map(([f, l]) => `<button data-msg='${JSON.stringify({ type: 'export', format: f })}'>${l}</button>`).join('') + '</span></div>'
           : '') +
-        `<div class="pm-row pm-actions"><button data-msg='${JSON.stringify({ type: 'options' })}'>${t('Options…')}</button><button data-msg='${JSON.stringify({ type: 'stats' })}'>${t('Goals…')}</button><button data-msg='${JSON.stringify({ type: 'help' })}'>${t('Keyboard shortcuts')}</button><button data-act="close">${t('Done')}</button></div>`;
+        `<div class="pm-row pm-actions">` +
+          (typeof book !== 'undefined' && book ? `<button data-act="find">${t('Find')}</button>` : '') +
+          `<button data-msg='${JSON.stringify({ type: 'options' })}'>${t('Options…')}</button><button data-msg='${JSON.stringify({ type: 'stats' })}'>${t('Goals…')}</button><button data-msg='${JSON.stringify({ type: 'help' })}'>${t('Keyboard shortcuts')}</button><button data-act="close">${t('Done')}</button></div>`;
     }
     more.addEventListener('click', (e) => {
       e.stopPropagation();
-      nav.classList.remove('open'); side.classList.remove('open');
+      if (nav.dataset.pinned !== '1') nav.classList.remove('open');
+      if (side.dataset.pinned !== '1') side.classList.remove('open');
       buildMenu();
       menuWrap.hidden = false;
     });
@@ -275,6 +295,7 @@
       const b = e.target.closest('button');
       if (!b) return;
       if (b.dataset.act === 'close') { closeMenu(); return; }
+      if (b.dataset.act === 'find') { closeMenu(); if (typeof openSearch === 'function') openSearch(); return; }
       if (b.dataset.act === 'keyboard') { window.pocketToggleSoftKeyboard(); buildMenu(); return; }
       if (b.dataset.msg) {
         const msg = JSON.parse(b.dataset.msg);
@@ -335,11 +356,26 @@
     document.addEventListener('focusout', () => setTimeout(refreshUndo, 50));
     document.addEventListener('input', refreshUndo);
 
-    document.getElementById('paper-scroll').addEventListener('touchstart', (e) => {
+    const paperScroll = document.getElementById('paper-scroll');
+    const closeUnpinnedOnPage = () => {
+      if (nav.dataset.pinned !== '1') nav.classList.remove('open');
+      if (side.dataset.pinned !== '1') side.classList.remove('open');
+    };
+    paperScroll.addEventListener('touchstart', (e) => {
       if (e.touches[0].clientX < EDGE || e.touches[0].clientX > window.innerWidth - EDGE) return;
-      nav.classList.remove('open');
-      side.classList.remove('open');
+      closeUnpinnedOnPage();
     }, { passive: true });
+    paperScroll.addEventListener('mousedown', closeUnpinnedOnPage);
+
+    // On wide pointer-capable windows (tablets with mouse/trackpad, ChromeOS,
+    // Android XR Home Space), restore remembered pinned panes on startup.
+    if (window.matchMedia && window.matchMedia('(min-width: 900px) and (hover: hover) and (pointer: fine)').matches && typeof pinPane === 'function') {
+      try {
+        const kept = JSON.parse(localStorage.getItem('neo-pinned-panes') || '{}');
+        if (kept.nav) pinPane('nav', true);
+        if (kept.side) pinPane('side', true);
+      } catch { /* nothing kept */ }
+    }
   </script>
 </body>
 </html>

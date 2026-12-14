@@ -15,11 +15,11 @@
 
 /* touch has no hover: the panes open on an edge swipe (see index.html) or the ☰ button */
 #nav-hotzone, #side-hotzone { display: none; }
-#pocket-chapters, #pocket-more {
+#pocket-chapters, #pocket-notes, #pocket-more {
   background: none; border: none; color: #b9b4a8; font-size: 20px;
-  padding: 0 10px; min-width: 44px;
+  padding: 0 10px; min-width: 44px; flex-shrink: 0;
 }
-#pocket-more { margin-left: auto; }
+#pocket-notes { margin-left: auto; font-size: 18px; }
 
 /* the ⋯ sheet */
 #pocket-menu {
@@ -96,8 +96,8 @@ body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none
 .book { contain: layout paint; box-shadow: 2px 3px 6px rgba(0,0,0,0.4); }
 .book:hover, .new-book:hover { transform: none; }
 
-/* Light: the ☰ and ⋯ buttons and the ⋯ sheet in the light room */
-body.light #pocket-chapters, body.light #pocket-more { color: #6a665e; }
+/* Light: the ☰, ✎ and ⋯ buttons and the ⋯ sheet in the light room */
+body.light #pocket-chapters, body.light #pocket-notes, body.light #pocket-more { color: #6a665e; }
 body.light #pocket-menu { background: rgba(60, 55, 45, 0.28); }
 body.light #pocket-menu-sheet { background: #fbfaf8; border-color: #dcd7ce; color: #2b2926; }
 body.light .pm-row { border-bottom-color: #ebe7e0; }
@@ -135,3 +135,20 @@ body.light .book { box-shadow: 2px 3px 6px rgba(0,0,0,0.2); }
 body.light #pocket-undo { background: #f1eee8; border-color: #dcd7ce; }
 body.light #pocket-undo button { color: #2b2926; }
 body.light #pocket-undo button:disabled { color: #b0aa9f; }
+
+/* Wide screens & pointer devices (tablets with mouse/trackpad, ChromeOS,
+   Android XR floating windows): show counters, hover panes, pin buttons, and zoom. */
+@media (min-width: 720px) {
+  #counters { display: flex !important; margin-left: auto; gap: 12px; font-size: 12px; white-space: nowrap; }
+  #pocket-notes { margin-left: 0; }
+}
+@media (min-width: 900px) and (hover: hover) and (pointer: fine) {
+  #nav-hotzone, #side-hotzone { display: block; }
+  #nav-pin, #side-pin { display: inline-flex !important; align-items: center; justify-content: center; }
+  #zoom-control:not([hidden]) { display: inline-flex !important; align-items: center; }
+  #editor-view.nav-pinned:not(.board-on) #paper-scroll { left: 248px; right: 0; width: auto; transform: none; }
+  #editor-view.side-pinned:not(.board-on) #paper-scroll,
+  #editor-view.darlings-tab:not(.board-on) #paper-scroll { left: 0; right: 250px; width: auto; transform: none; }
+  #editor-view.nav-pinned.side-pinned:not(.board-on) #paper-scroll,
+  #editor-view.darlings-tab.nav-pinned:not(.board-on) #paper-scroll { left: 248px; right: 250px; width: auto; transform: none; }
+}
