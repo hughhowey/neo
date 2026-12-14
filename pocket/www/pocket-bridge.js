@@ -799,15 +799,42 @@
 
   // Android's back gesture / Esc lands here (see MainActivity). Returns true
   // when the page handled it, false to let Android background the app.
-  window.pocketBack = () => {
+  window.pocketBack = (fromEscape) => {
     try {
+      const pop = document.querySelector('.pop-menu');
+      if (pop) { pop.remove(); return true; }
+      const menu = document.getElementById('pocket-menu');
+      if (menu && !menu.hidden) { menu.hidden = true; return true; }
+      const search = document.getElementById('searchbar');
+      if (search && !search.hidden) {
+        if (typeof returnFromSearch === 'function') returnFromSearch();
+        else if (typeof closeSearch === 'function') closeSearch();
+        return true;
+      }
       const nav = document.getElementById('nav-pane');
-      if (nav && nav.classList.contains('open')) { nav.classList.remove('open'); return true; }
+      if (nav && nav.classList.contains('open') && nav.dataset.pinned !== '1') { nav.classList.remove('open'); return true; }
       const side = document.getElementById('side-pane');
-      if (side && side.classList.contains('open')) { side.classList.remove('open'); return true; }
+      if (side && side.classList.contains('open') && side.dataset.pinned !== '1') { side.classList.remove('open'); return true; }
       const modal = document.querySelector('.modal-backdrop:not([hidden])');
       if (modal) { modal.hidden = true; return true; }
       const editor = document.getElementById('editor-view');
+      if (editor && !editor.hidden && typeof vimEnabled !== 'undefined' && vimEnabled) {
+        const ae = document.activeElement;
+        const inEd = !!(ae && ae.closest && ae.closest('.chapter-body, #aux-editor'));
+        if (inEd) {
+          if (typeof vimNav !== 'undefined' && !vimNav && typeof vimSetNav === 'function') { vimSetNav(true); return true; }
+          if (fromEscape) {
+            if (typeof vimVisual !== 'undefined' && vimVisual) {
+              const sel = window.getSelection();
+              if (sel && sel.rangeCount) sel.collapseToEnd();
+              vimVisual = false;
+            }
+            if (typeof vimCount !== 'undefined') vimCount = '';
+            if (typeof vimPending !== 'undefined') vimPending = '';
+            return true;
+          }
+        }
+      }
       if (editor && !editor.hidden && typeof backToShelf === 'function') { backToShelf(); return true; }
     } catch (err) { console.error(err); }
     return false;
