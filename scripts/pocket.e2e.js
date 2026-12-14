@@ -203,6 +203,23 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('Pure black OLED mode toggles locally via the ⋯ sheet', async () => {
+      assert.equal(await js(`document.body.classList.contains('pocket-oled')`), false);
+      await js(`document.getElementById('pocket-more').click()`);
+      await tick(100);
+      await js(`document.querySelector('#pocket-menu-sheet [data-act="oled"]').click()`);
+      await tick(120);
+      assert.equal(await js(`document.body.classList.contains('pocket-oled')`), true);
+      assert.equal(await js(`localStorage.getItem('pocket-oled')`), '1');
+      assert.equal(await js(`getComputedStyle(document.body).backgroundColor`), 'rgb(0, 0, 0)');
+      await js(`document.querySelector('#pocket-menu-sheet [data-act="oled"]').click()`);
+      await tick(120);
+      assert.equal(await js(`document.body.classList.contains('pocket-oled')`), false);
+      assert.equal(await js(`localStorage.getItem('pocket-oled')`), '0');
+      await js(`document.querySelector('[data-act="close"]').click()`);
+      assert.deepEqual(errors, []);
+    });
+
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });

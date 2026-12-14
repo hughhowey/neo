@@ -135,3 +135,23 @@ body.light .book { box-shadow: 2px 3px 6px rgba(0,0,0,0.2); }
 body.light #pocket-undo { background: #f1eee8; border-color: #dcd7ce; }
 body.light #pocket-undo button { color: #2b2926; }
 body.light #pocket-undo button:disabled { color: #b0aa9f; }
+
+/* Pure-black OLED / OST AR mode: zero emitted background light on OLED screens
+   and optical see-through glasses. Device-local via body.pocket-oled. */
+body.night.pocket-oled {
+  --bg: #000000;
+  --bg-soft: #000000;
+  --paper: #000000;
+  --pane: #000000;
+  --ink: #e4e0d5;
+  background: #000000;
+}
+body.night.pocket-oled #bookshelf-view,
+body.night.pocket-oled #editor-view,
+body.night.pocket-oled #bottombar { background: #000000; }
+body.night.pocket-oled .sheet,
+body.night.pocket-oled #aux-paper { background: #000000; box-shadow: none; border-color: #1c1c1c; }
+body.night.pocket-oled #nav-pane,
+body.night.pocket-oled #side-pane { background: #000000; border-color: #1f1f1f; }
+body.night.pocket-oled #pocket-menu-sheet,
+body.night.pocket-oled #pocket-undo { background: #0a0a0a; border-color: #262626; }

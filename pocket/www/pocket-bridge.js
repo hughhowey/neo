@@ -694,6 +694,20 @@
     });
   }
 
+  // Device-local pure-black OLED / OST mode (never synced into library.json).
+  window.pocketOledOn = () => {
+    try { return localStorage.getItem('pocket-oled') === '1'; } catch { return false; }
+  };
+  window.pocketSetOled = (on) => {
+    const v = !!on;
+    try { localStorage.setItem('pocket-oled', v ? '1' : '0'); } catch { /* private */ }
+    if (document.body) document.body.classList.toggle('pocket-oled', v);
+    return v;
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    if (window.pocketOledOn()) document.body.classList.add('pocket-oled');
+  });
+
   // Android: whatever shows around the page (the camera cutout band on a
   // Samsung, the status bar when a swipe peeks it) takes the page's own
   // color — night, paper or light — instead of the phone's white
