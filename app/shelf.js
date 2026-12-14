@@ -70,19 +70,39 @@ function showFirstRun() {
     document.documentElement.style.setProperty('--body-font', BODY_FONTS[picked.body]);
     document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[picked.dropcap]);
   }
+  function lockSampleHeight() {
+    const box = $('#fr-sample');
+    if (!box || $('#fr-step2').hidden) return;
+    box.style.minHeight = '';
+    let max = 0;
+    for (const body of BODY_FONT_CHOICES) {
+      document.documentElement.style.setProperty('--body-font', BODY_FONTS[body]);
+      for (const cap of Object.keys(DROPCAP_FONTS)) {
+        document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[cap]);
+        if (box.offsetHeight > max) max = box.offsetHeight;
+      }
+    }
+    preview();
+    if (max > 0) box.style.minHeight = max + 'px';
+  }
+  function syncPicked() {
+    $$('#fr-bodyfonts .fr-font').forEach((b) => b.classList.toggle('sel', b.dataset.font === picked.body));
+    $$('#fr-dropcaps .fr-font').forEach((b) => b.classList.toggle('sel', b.dataset.cap === picked.dropcap));
+  }
   function buildFontStep() {
     const bodyRow = $('#fr-bodyfonts');
     bodyRow.innerHTML = '';
     for (const name of BODY_FONT_CHOICES) {
       const b = document.createElement('button');
       b.className = 'fr-font' + (picked.body === name ? ' sel' : '');
+      b.dataset.font = name;
       b.textContent = name;
       b.style.fontFamily = BODY_FONTS[name];
       b.onmouseenter = () => { document.documentElement.style.setProperty('--body-font', BODY_FONTS[name]); };
       b.onmouseleave = preview;
       b.onclick = () => {
         picked.body = name;
-        buildFontStep();
+        syncPicked();
         preview();
       };
       bodyRow.appendChild(b);
@@ -96,17 +116,20 @@ function showFirstRun() {
     for (const key of Object.keys(caps)) {
       const b = document.createElement('button');
       b.className = 'fr-font' + (picked.dropcap === key ? ' sel' : '');
+      b.dataset.cap = key;
       b.innerHTML = `<span class="fr-cap" style="font-family:${DROPCAP_FONTS[key].replace(/"/g, '&quot;')}">${capA}</span>${caps[key]}`;
       b.onmouseenter = () => { document.documentElement.style.setProperty('--dropcap-font', DROPCAP_FONTS[key]); };
       b.onmouseleave = preview;
       b.onclick = () => {
         picked.dropcap = key;
-        buildFontStep();
+        syncPicked();
         preview();
       };
       capRow.appendChild(b);
     }
     preview();
+    lockSampleHeight();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(lockSampleHeight);
   }
 
   $('#fr-done').onclick = async () => {
