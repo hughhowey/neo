@@ -182,6 +182,28 @@
 
   const bookDir = (bookId) => p(bookId);
 
+  // Syncthing writes *.sync-conflict-* beside a file when two devices edited it
+  // offline. Surface them quietly on book open/refresh; never discard them.
+  const conflictNotified = new Map();
+  async function checkSyncConflicts(bookId) {
+    if (!bookId) return 0;
+    let entries = [];
+    try { entries = entries.concat(await listDir(bookDir(bookId))); } catch { /* ignore */ }
+    try { entries = entries.concat(await listDir(p(bookId, 'chapters'))); } catch { /* no chapters */ }
+    const count = entries.filter((n) => /\.sync-conflict-/i.test(String(n))).length;
+    if (!count) {
+      conflictNotified.delete(bookId);
+      return 0;
+    }
+    if (conflictNotified.get(bookId) !== count) {
+      conflictNotified.set(bookId, count);
+      if (typeof toast === 'function') {
+        toast(t('{n} Syncthing conflict files in this book folder — check before deleting.', { n: count }), 6000);
+      }
+    }
+    return count;
+  }
+
   // The honest access test: reading a file another app created. An app can
   // always touch its OWN files without the big permission — which is exactly
   // how a too-gentle test lies about a half-broken setup.
@@ -347,6 +369,7 @@
     // (the size too: Syncthing and iCloud keep the other device's mtime, and
     // two saves in the same second must not look alike)
     chapterStamps: async (bookId) => {
+      checkSyncConflicts(bookId).catch(() => {});
       const out = {};
       try {
         await ready;
@@ -427,7 +450,10 @@
       await writeText(file, html);
       return kept ? { kept: kept.split('/').pop() } : true;
     },
-    readJSON: (bookId, name, fallback) => readJSONFile(p(bookId, name + '.json'), fallback),
+    readJSON: (bookId, name, fallback) => {
+      if (name === 'darlings') checkSyncConflicts(bookId).catch(() => {});
+      return readJSONFile(p(bookId, name + '.json'), fallback);
+    },
     writeJSON: async (bookId, name, data) => { await writeJSONFile(p(bookId, name + '.json'), data); return true; },
 
     /* ---------- API keys & painting: desktop only ---------- */
