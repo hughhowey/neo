@@ -203,6 +203,22 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('opening a book with Syncthing sync-conflict files warns without deleting them', async () => {
+      const bookId = await js(`book.id`);
+      const chaptersDir = path.join(lib, bookId, 'chapters');
+      fs.mkdirSync(chaptersDir, { recursive: true });
+      const conflictFile = path.join(chaptersDir, 'ch-01.sync-conflict-20261214-120000-ABCDEFG.html');
+      fs.writeFileSync(conflictFile, '<p>Conflicted draft</p>');
+      await js(`backToShelf()`);
+      await until(`!document.getElementById('bookshelf-view').hidden`, 'shelf before reopen');
+      await js(`openBook(${JSON.stringify(bookId)})`);
+      await until(`!document.getElementById('editor-view').hidden && !document.getElementById('hint').hidden`, 'conflict toast');
+      const hint = await js(`document.getElementById('hint').textContent`);
+      assert.match(hint, /1 Syncthing conflict file in this book folder/);
+      assert.equal(fs.existsSync(conflictFile), true, 'conflict file is preserved');
+      assert.deepEqual(errors, []);
+    });
+
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });

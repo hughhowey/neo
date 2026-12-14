@@ -81,5 +81,9 @@
   "Snapshot taken, {time}: {n} chapters changed. It’s on the Darlings tab.": {
     "one": "Snapshot taken, {time}: {n} chapter changed. It’s on the Darlings tab.",
     "other": "Snapshot taken, {time}: {n} chapters changed. It’s on the Darlings tab."
+  },
+  "{n} Syncthing conflict files in this book folder — check before deleting.": {
+    "one": "{n} Syncthing conflict file in this book folder — check before deleting.",
+    "other": "{n} Syncthing conflict files in this book folder — check before deleting."
   }
 }
