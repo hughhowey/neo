@@ -749,14 +749,12 @@
     (root.querySelectorAll ? [...els, ...root.querySelectorAll(EDITABLE)] : els).forEach((el) => {
       if (soft) el.removeAttribute('inputmode');
       else el.setAttribute('inputmode', 'none');
-      // iOS would otherwise autocorrect, capitalise, underline and suggest
-      // its way through a manuscript. The page is the writer's alone.
-      if (isIOS()) {
-        el.setAttribute('autocorrect', 'off');
-        el.setAttribute('autocapitalize', 'off');
-        el.setAttribute('autocomplete', 'off');
-        el.setAttribute('spellcheck', 'false');
-      }
+      // Mobile keyboards would otherwise autocorrect, capitalise, underline and
+      // suggest their way through a manuscript. The page is the writer's alone.
+      el.setAttribute('autocorrect', 'off');
+      el.setAttribute('autocapitalize', 'off');
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('spellcheck', 'false');
     });
   }
   window.pocketSoftKeyboardOn = softKeyboardOn;

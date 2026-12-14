@@ -203,6 +203,14 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('Android disables IME autocorrect and spellcheck on editable fields', async () => {
+      assert.equal(await js(`document.querySelector('.chapter-body').getAttribute('spellcheck')`), 'false');
+      assert.equal(await js(`document.querySelector('.chapter-body').getAttribute('autocorrect')`), 'off');
+      assert.equal(await js(`document.querySelector('.chapter-body').getAttribute('autocapitalize')`), 'off');
+      assert.equal(await js(`document.querySelector('.chapter-body').getAttribute('autocomplete')`), 'off');
+      assert.deepEqual(errors, []);
+    });
+
     await test('a book still opens cleanly after all that', async () => {
       assert.deepEqual(errors, []);
     });
