@@ -200,23 +200,33 @@
     menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       if (longPressed) { longPressed = false; return; }
-      if (side.dataset.pinned !== '1') side.classList.remove('open');
+      if (side.dataset.pinned !== '1') {
+        side.classList.remove('open');
+        side.dataset.clickedOpen = '0';
+      }
       if (nav.dataset.pinned === '1' && typeof pinPane === 'function') {
         pinPane('nav', false);
         nav.classList.remove('open');
+        nav.dataset.clickedOpen = '0';
       } else {
         nav.classList.toggle('open');
+        nav.dataset.clickedOpen = nav.classList.contains('open') ? '1' : '0';
       }
     });
     const notesBtn = document.getElementById('pocket-notes');
     notesBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (nav.dataset.pinned !== '1') nav.classList.remove('open');
+      if (nav.dataset.pinned !== '1') {
+        nav.classList.remove('open');
+        nav.dataset.clickedOpen = '0';
+      }
       if (side.dataset.pinned === '1' && typeof pinPane === 'function') {
         pinPane('side', false);
         side.classList.remove('open');
+        side.dataset.clickedOpen = '0';
       } else {
         side.classList.toggle('open');
+        side.dataset.clickedOpen = side.classList.contains('open') ? '1' : '0';
       }
     });
     // Edge swipes stand in for the desktop's mouse-over: from the left edge
@@ -224,6 +234,14 @@
     // back toward its edge, or touching the page, closes it.
     const nav = document.getElementById('nav-pane');
     const side = document.getElementById('side-pane');
+    [nav, side].forEach((pane) => {
+      pane.addEventListener('mouseleave', (e) => {
+        if (pane.dataset.clickedOpen === '1') e.stopImmediatePropagation();
+      }, true);
+    });
+    document.documentElement.addEventListener('mouseleave', (e) => {
+      if (nav.dataset.clickedOpen === '1' || side.dataset.clickedOpen === '1') e.stopImmediatePropagation();
+    }, true);
     const EDGE = 28, PULL = 40;
     let start = null;
     document.addEventListener('touchstart', (e) => {
@@ -358,8 +376,14 @@
 
     const paperScroll = document.getElementById('paper-scroll');
     const closeUnpinnedOnPage = () => {
-      if (nav.dataset.pinned !== '1') nav.classList.remove('open');
-      if (side.dataset.pinned !== '1') side.classList.remove('open');
+      if (nav.dataset.pinned !== '1') {
+        nav.classList.remove('open');
+        nav.dataset.clickedOpen = '0';
+      }
+      if (side.dataset.pinned !== '1') {
+        side.classList.remove('open');
+        side.dataset.clickedOpen = '0';
+      }
     };
     paperScroll.addEventListener('touchstart', (e) => {
       if (e.touches[0].clientX < EDGE || e.touches[0].clientX > window.innerWidth - EDGE) return;

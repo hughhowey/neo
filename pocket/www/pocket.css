@@ -139,6 +139,7 @@ body.light #pocket-undo button:disabled { color: #b0aa9f; }
 /* Wide screens & pointer devices (tablets with mouse/trackpad, ChromeOS,
    Android XR floating windows): show counters, hover panes, pin buttons, and zoom. */
 @media (min-width: 720px) {
+  #bottombar { padding: 0 22px 0 18px; gap: 8px; }
   #counters { display: flex !important; margin-left: auto; gap: 12px; font-size: 12px; white-space: nowrap; }
   #pocket-notes { margin-left: 0; }
 }
