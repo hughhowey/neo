@@ -2853,9 +2853,13 @@ async function restoreDarling(id) {
     : book.chapterOrder[book.chapterOrder.length - 1];
   if (!chId) { newChapter(); chId = book.chapterOrder[0]; }
   const body = document.querySelector(`.chapter[data-id="${chId}"] .chapter-body`);
-  const frag = d.html ? d.html : '<p>' + d.text.replace(/\n+/g, '</p><p>') + '</p>';
-  body.insertAdjacentHTML('beforeend', frag);
-  chapterHTML[chId] = captureBody(body);
+  const frag = d.html
+    ? (/<p[\s>]/i.test(d.html) ? d.html : '<p>' + d.html + '</p>')
+    : '<p>' + escHtml(d.text).replace(/\n+/g, '</p><p>') + '</p>';
+  const onlyEmpty = body.children.length === 1 && body.firstElementChild.tagName === 'P' && !body.textContent.trim();
+  if (onlyEmpty) body.innerHTML = frag;
+  else body.insertAdjacentHTML('beforeend', frag);
+  syncChapter(body, chId);
   if (!(await savedBeforeLettingGo(chId))) return;
   darlings = darlings.filter((x) => x.id !== id);
   await writeSidecar(book.id, 'darlings', darlings);
