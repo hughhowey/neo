@@ -135,3 +135,7 @@ body.light .book { box-shadow: 2px 3px 6px rgba(0,0,0,0.2); }
 body.light #pocket-undo { background: #f1eee8; border-color: #dcd7ce; }
 body.light #pocket-undo button { color: #2b2926; }
 body.light #pocket-undo button:disabled { color: #b0aa9f; }
+
+/* Keep dialogs clear of the bottom bar and edge insets */
+.modal-backdrop { padding: 16px 16px calc(62px + var(--kb)); }
+.modal { max-height: 100%; padding: 24px 28px; }

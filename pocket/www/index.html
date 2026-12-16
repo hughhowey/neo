@@ -230,7 +230,7 @@
     const more = document.getElementById('pocket-more');
     const menuWrap = document.getElementById('pocket-menu');
     const sheet = document.getElementById('pocket-menu-sheet');
-    const send = (msg) => { if (window.pocketMenu) window.pocketMenu(msg); };
+    const send = (msg) => (window.pocketMenu ? window.pocketMenu(msg) : undefined);
     const closeMenu = () => { menuWrap.hidden = true; };
     function buildMenu() {
       const lib = (typeof library !== 'undefined' && library) || {};
@@ -278,9 +278,10 @@
       if (b.dataset.act === 'keyboard') { window.pocketToggleSoftKeyboard(); buildMenu(); return; }
       if (b.dataset.msg) {
         const msg = JSON.parse(b.dataset.msg);
-        send(msg);
+        const pending = send(msg);
         if (msg.type === 'stats' || msg.type === 'help' || msg.type === 'export' || msg.type === 'options') { closeMenu(); return; }
-        setTimeout(buildMenu, 60); // reflect the new state
+        buildMenu();
+        Promise.resolve(pending).finally(buildMenu);
       }
     });
     document.addEventListener('keydown', (e) => {
