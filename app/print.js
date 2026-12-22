@@ -261,6 +261,12 @@ ${body}
 </body></html>`;
 }
 
+// the first words of a paragraph, for a message
+function firstWords(s, n) {
+  const text = String(s || '').trim();
+  return text.length > n ? text.slice(0, n).replace(/\s+\S*$/, '') + '…' : text;
+}
+
 // File → Export → Paperback for KDP…: the size, the paper, and what goes
 // at the back. The choices are kept: the book's with the book, the
 // contact details with the name it's written under.
@@ -406,7 +412,18 @@ async function printPaperback() {
     let msg = t('Saved the interior ({pages} pages) and its cover template (spine {spine} in)', { pages: r.pages, spine: r.spine });
     if (r.tooFew) msg += ' · ' + t('KDP needs at least 24 pages');
     if (r.tooMany) msg += ' · ' + t('more pages than KDP prints on this paper');
-    toast(msg, 9000);
+    // the pages are checked against the book: a paragraph the layout lost is
+    // said here, with its page and its words, never left for the writer to
+    // find in a printed proof (#595)
+    const missing = Array.isArray(r.missing) ? r.missing : [];
+    if (missing.length) {
+      const words = firstWords(missing[0].text, 60);
+      msg += ' · ' + (missing.length === 1
+        ? t('Page {page} is missing a paragraph: “{text}”. Your book is safe; check that page before you upload.', { page: missing[0].page, text: words })
+        : t('{n} paragraphs are missing from the pages (the first on page {page}: “{text}”). Your book is safe; check those pages before you upload.', { n: missing.length, page: missing[0].page, text: words }));
+      window.neo.logError('paperback missing text: ' + missing.length + ' of ' + (r.checked || 0) + ' paragraphs · ' + JSON.stringify(missing));
+    }
+    toast(msg, missing.length ? 20000 : 9000);
   } catch (err) {
     window.neo.logError('paperback: ' + (err && err.stack || err));
     toast(t('Couldn’t export: {error}', { error: plainError(err) }), 8000);
