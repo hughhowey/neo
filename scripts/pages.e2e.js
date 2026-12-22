@@ -247,6 +247,11 @@ test('the page zoom comes back to 75% at the least when the pages are hidden', a
 test('a click in a page\'s margin puts the caret in that page\'s text', async () => {
   const hit = await js(`(() => {
     const body = document.querySelector('.chapter-body');
+    // the middle of the second page to the middle of the window, or the click
+    // lands outside it on a small screen
+    const second = body.getClientRects()[1];
+    document.getElementById('paper-scroll').scrollTop += second.top + second.height / 2 - innerHeight / 2;
+    getSelection().removeAllRanges();
     const rects = [...body.getClientRects()];
     const sec = body.closest('.chapter');
     const sheets = [...sec.getClientRects()];
@@ -255,7 +260,7 @@ test('a click in a page\'s margin puts the caret in that page\'s text', async ()
   wc.sendInputEvent({ type: 'mouseDown', x: Math.round(hit.x), y: Math.round(hit.y), button: 'left', clickCount: 1 });
   wc.sendInputEvent({ type: 'mouseUp', x: Math.round(hit.x), y: Math.round(hit.y), button: 'left', clickCount: 1 });
   await tick(300);
-  const caret = await js(`(() => { const r = getSelection().getRangeAt(0).getBoundingClientRect(); return [r.top, r.bottom]; })()`);
+  const caret = await js(`(() => { const s = getSelection(); if (!s.rangeCount) return [-1e4, 1e4]; const r = s.getRangeAt(0).getBoundingClientRect(); return [r.top, r.bottom]; })()`);
   assert.ok(caret[0] >= hit.top - 40 && caret[1] <= hit.bottom + 40, `the caret is at ${caret}, not on the second page (${hit.top}–${hit.bottom})`);
 });
 

@@ -430,9 +430,12 @@ test('the other computer\'s copy of a chapter, kept beside it, adds nothing to t
   const id = await shelvedBook('Both changed', [{ title: 'One', paras: [{ text: many(1200, 'reef') }] }]);
   await open(id);
   await caretAtEnd();
-  await type(' gulls');
+  // theirs lands first: after the typing, a slow computer has saved already
   fs.writeFileSync(chapterFile(id, 0), '<p>' + many(1200, 'reef') + ' moon</p>');
-  await tick(1500); // the save finds their version and keeps it as the next chapter
+  await type(' gulls');
+  // the save finds their version and keeps it as the next chapter
+  for (let i = 0; i < 80 && await js('book.chapterOrder.length') < 2; i++) await tick(100);
+  await tick(300);
   assert.equal(await js('book.chapterOrder.length'), 2);
   assert.equal(await text('goal-counter'), '1 today');
 });
