@@ -70,8 +70,8 @@ const key = async (name, modifiers = []) => {
   await tick(60);
 };
 const steps = {
-  bold: async () => { clipboard.write({ text: 'pasted bit', html: '<b>pasted</b> bit' }); wc.paste(); await tick(150); },
-  paras: async () => { clipboard.write({ text: 'a b', html: '<p>First <b>new.</b></p><p><i>Second new.</i></p>' }); wc.paste(); await tick(150); },
+  bold: async () => { clipboard.write({ text: 'pasted bit', html: '<b>pasted</b> bit' }); await tick(150); wc.paste(); await tick(150); },
+  paras: async () => { clipboard.write({ text: 'a b', html: '<p>First <b>new.</b></p><p><i>Second new.</i></p>' }); await tick(150); wc.paste(); await tick(150); },
   darling: async () => { await key('d', [MOD, 'shift']); await tick(250); },
   cut: async () => { wc.cut(); await tick(100); },
   flush: () => key('Enter', ['shift']),

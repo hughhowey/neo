@@ -85,8 +85,9 @@ test('undo brings the break back as a break', async () => {
 test('words pasted over a *** reach the exports', async () => {
   await selectOverBreak();
   clipboard.writeText('Mara turned the key instead.');
+  await tick(150); // on a busy computer a paste in the same instant finds the clipboard still empty
   wc.paste();
-  await tick(250);
+  for (let i = 0; i < 100 && !(await exported()).includes('Mara turned the key instead.'); i++) await tick(50);
   assert.ok((await exported()).includes('Mara turned the key instead.'), JSON.stringify(await exported()));
 });
 

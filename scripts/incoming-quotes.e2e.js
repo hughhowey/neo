@@ -58,6 +58,7 @@ async function main() {
         const previous = clipboard.availableFormats().map((format) => [format, clipboard.readBuffer(format)]);
         try {
           clipboard.writeText("'You aren't,' she replied.");
+          await new Promise((resolve) => setTimeout(resolve, 150)); // the clipboard takes a moment on a busy computer
           wc.pasteAndMatchStyle();
           const until = Date.now() + 3000;
           while (!(await js("document.querySelector('.chapter-body').textContent")) && Date.now() < until) await tick();
