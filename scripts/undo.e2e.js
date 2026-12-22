@@ -39,6 +39,7 @@ const js = (code) => wc.executeJavaScript(code, true);
 const tick = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const MOD = process.platform === 'darwin' ? 'meta' : 'control';
+const { editKey } = require('./e2e-keys'); // on a Mac ⌘Z is the Edit menu's
 const PAGE = '<p>One one one.</p><p>Two two two.</p><p class="scene-break">***</p><p>Three <b>three</b> three.</p><p>Four four.</p><p class="poetry"><i>Five five five</i></p><p>Six six six.</p>';
 const page = () => js(`[...document.querySelectorAll('#chapters .chapter-body > p')].map((p) => p.textContent.replace(/[\u200b\ufeff]/g, '').replace(/\u00a0/g, ' '))`);
 // the chapter as at the start, on a clean slate
@@ -63,6 +64,7 @@ const caret = async (i, at, to) => {
   await tick(60);
 };
 const key = async (name, modifiers = []) => {
+  if (name === 'z' && modifiers.includes(MOD)) { await editKey(wc, 'z', { shift: modifiers.includes('shift') }); await tick(60); return; }
   wc.sendInputEvent({ type: 'keyDown', keyCode: name, modifiers });
   if (name === 'Enter') wc.sendInputEvent({ type: 'char', keyCode: '\r', modifiers });
   if (name.length === 1 && !modifiers.length) wc.sendInputEvent({ type: 'char', keyCode: name });
