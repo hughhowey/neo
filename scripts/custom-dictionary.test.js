@@ -190,6 +190,7 @@ describe('dictionaries the writer adds', () => {
     const zip = new JSZip();
     zip.file('README.txt', 'hello');
     assert.match(await refused({ 'x.oxt': await zip.generateAsync({ type: 'nodebuffer' }) }, 'x.oxt'), /no spelling dictionary in it/);
+    assert.match(await refused({ 'x.oxt': '<!doctype html><title>Not found</title>' }, 'x.oxt'), /no spelling dictionary in it/);
   });
 
   test('an added dictionary is found by its folder, and one named like a bundled language is used instead of it', () => {
@@ -221,7 +222,7 @@ describe('dictionaries the writer adds', () => {
       dialog.showOpenDialog = async () => { shown.push('picker'); return { canceled: true, filePaths: [] }; };`);
     await neo.run('addDictionary()');
     assert.equal(shown.length, 1);
-    assert.match(shown[0].detail, /LibreOffice extension \(\.oxt\)/);
+    assert.match(shown[0].detail, /choose the \.oxt file/);
     assert.deepEqual([...shown[0].buttons], ['Choose a File…', 'Cancel']);
     neo.context.answer = 0; // Choose a File…
     await neo.run('addDictionary()');
@@ -312,6 +313,23 @@ describe('dictionaries the writer adds', () => {
     assert.deepEqual(await add({ 'en_US.aff': EN_AFF, 'en_US.dic': EN_DIC }), { NEOword: false, otherword: false, walked: false });
     assert.deepEqual(fs.readdirSync(added).sort(), ['index.aff', 'index.dic']);
     assert.equal(fs.readFileSync(path.join(added, 'index.dic'), 'utf8'), EN_DIC);
+  });
+
+  test('a replacement Hunspell can\'t load leaves the dictionary it was to replace', async () => {
+    const neo = loadMain({ spellProcess: spellProcess() });
+    const added = path.join(neo.userData, 'dictionaries', 'en-US');
+    neo.context.picks = [];
+    neo.run(`dialog.showMessageBox = async () => ({ response: 0 });
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picks.shift()] });`);
+    const add = (dic) => {
+      neo.context.picks.push(path.join(folderWith({ 'en_US.aff': EN_AFF, 'en_US.dic': dic }), 'en_US.dic'));
+      return neo.run('addDictionary()');
+    };
+    assert.equal(await add(EN_DIC), 'en-US');
+    neo.run('const realLoad = loadSpellDictionary; let refuse = 1; loadSpellDictionary = (code) => (refuse-- > 0 ? Promise.resolve(false) : realLoad(code));');
+    assert.equal(await add('1\nbroken\n'), undefined);
+    assert.equal(fs.readFileSync(path.join(added, 'index.dic'), 'utf8'), EN_DIC);
+    assert.equal(fs.readFileSync(path.join(added, 'index.aff'), 'utf8'), EN_AFF);
   });
 
   test('a .dic_delta left out is named: one that matched no dictionary, with the name it needs, and one not in UTF-8', async () => {

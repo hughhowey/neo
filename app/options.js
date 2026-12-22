@@ -99,7 +99,7 @@ async function openOptions() {
     ...Object.keys(SPELL_LANGUAGE_NAMES).map((code) => ({ code, label: SPELL_LANGUAGE_NAMES[code] })),
     ...addedLangs
   ].map((lang) => `<option value="${escHtml(lang.code)}"${lang.code === library.spellLanguage ? ' selected' : ''}>${escHtml(lang.label)}</option>`).join('');
-  const dictionaryButtons = () => `<button type="button" class="opt-button" data-dictionary="add">${t('Add new dictionary')}</button>${addedLangs.length
+  const dictionaryButtons = () => `<button type="button" class="opt-button" data-dictionary="add">${t('Add…')}</button>${addedLangs.length
     ? `<button type="button" class="opt-button" data-dictionary="show">${t('Show folder')}</button>` : ''}`;
   bd.innerHTML = `
     <div class="modal options-modal">

@@ -3079,7 +3079,8 @@ async function dictionariesFromFile(file) {
 
   const fromExtension = async (extensionFile) => {
     const JSZip = require('jszip');
-    const zip = await JSZip.loadAsync(fs.readFileSync(extensionFile));
+    // (a download that broke off, or a web page saved under the name, is no zip)
+    const zip = await JSZip.loadAsync(fs.readFileSync(extensionFile)).catch(() => ({ files: {} }));
     const entries = Object.keys(zip.files).filter((entry) => !zip.files[entry].dir);
     const read = (entry) => zip.file(entry).async('uint8array');
     const out = [];
@@ -3129,16 +3130,17 @@ async function dictionariesFromFile(file) {
   return [{ ...dictionary, name: dictionaryName, deltasBeside: beside.filter((entry) => !dictionary.deltasNotUtf8.includes(entry)) }];
 }
 
-// Options → Add a Dictionary…: copied in and loaded to be sure Hunspell can
-// read it. One that won't load is taken out again. Answers the language
-// added, for the window to choose, or nothing.
+// Options → Custom dictionaries → Add…: copied in and loaded to be sure
+// Hunspell can read it. One that won't load is taken out again, and the one it
+// was to replace put back. Answers the language added, for the window to
+// choose, or nothing.
 async function addDictionary() {
   const win = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows()[0];
   // what to download and pick, every time: the file picker alone can't say
   const { response } = await dialog.showMessageBox(win, {
     type: 'info',
     message: t('Add a Spelling Dictionary'),
-    detail: t('NEO can spellcheck any language that has a Hunspell dictionary.\nDownload one as a LibreOffice extension (.oxt) and choose that file, available on LibreOffice’s extensions webpage.\nOr, if you have an .aff and a .dic with the same name in one folder, choose either of them.\nA .dic_delta file with the same name as the dictionary (like en_US.dic_delta), next to the file you choose, adds its extra words too.\nThe dictionary stays on this computer.'),
+    detail: t('NEO can spellcheck any language that has a LibreOffice dictionary. Download it from LibreOffice’s extensions page and choose the .oxt file. An .aff and .dic pair works too.'),
     buttons: [t('Choose a File…'), t('Cancel')],
     defaultId: 0,
     cancelId: 1
@@ -3158,10 +3160,13 @@ async function addDictionary() {
   for (const d of found) {
     const dir = path.join(addedDictionariesDir(), d.code);
     if (added.some((a) => a.code === d.code)) continue; // the first of a language in one file
+    const files = ['index.aff', 'index.dic'].map((name) => path.join(dir, name));
+    const had = addedDictionaries()[d.code] ? files.map((f) => fs.readFileSync(f)) : null;
     fs.mkdirSync(dir, { recursive: true });
-    writeFileDurable(path.join(dir, 'index.aff'), d.aff);
-    writeFileDurable(path.join(dir, 'index.dic'), d.dic);
+    writeFileDurable(files[0], d.aff);
+    writeFileDurable(files[1], d.dic);
     if (await loadSpellDictionary(d.code)) added.push(d);
+    else if (had) files.forEach((f, i) => writeFileDurable(f, had[i]));
     else fs.rmSync(dir, { recursive: true, force: true });
   }
   if (!added.length) {
@@ -3268,7 +3273,7 @@ function initSpell() {
 
 ipcMain.handle('spell:setLanguage', async (_e, code) => {
   if (!spellDir(code)) return false;
-  // Add a Dictionary… has just loaded it
+  // Custom dictionaries → Add… has just loaded it
   if (spellLoaded === code && spellLanguage === code) return true;
   const ok = await loadSpellDictionary(code);
   if (ok) { try { buildMenu(); } catch (err) { logError('menu', err); } }

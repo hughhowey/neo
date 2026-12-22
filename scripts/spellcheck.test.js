@@ -527,3 +527,14 @@ test('a hyphenated word underlined whole opens the menu; a stammer is no misspel
   menu.actions.replace('autoestima');
   assert.equal(node.data, '— E-eu não sei. N-não. Ch-chega! Ela tinha autoestima, sim.');
 });
+
+test('Options offers every dictionary NEO ships', () => {
+  const keys = (src, from) => {
+    const at = src.indexOf(from);
+    const obj = src.slice(src.indexOf('{', at), src.indexOf('\n};', at) + 2);
+    return Object.keys(vm.runInNewContext('(' + obj + ')', { t: (s) => s })).sort();
+  };
+  const shipped = keys(fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8'), 'const SPELL_LANGUAGES = ');
+  const offered = keys(require('./app-files').appSource(), 'const SPELL_LANGUAGE_NAMES = ');
+  assert.deepEqual(offered, shipped);
+});

@@ -984,6 +984,7 @@ const QUOTE_STYLES = {
   hu: { open: '„', close: '”' },
   sv: { open: '”', close: '”' },
   da: { open: '»', close: '«' },                          // »…« (or „…“, kept by bookQuotes)
+  nb: { open: '«', close: '»' }, nn: { open: '«', close: '»' }, no: { open: '«', close: '»' }, // Norwegian
   ko: { open: '“', close: '”', singles: true },           // ‘…’ inside, as in English
   ja: { open: '「', close: '」', byCount: true, inner: { open: '『', close: '』', byCount: true } } // 『…』 inside
 };

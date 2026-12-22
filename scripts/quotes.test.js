@@ -81,6 +81,8 @@ const styles = [
   ['nl', '', `"Hij zei 'hallo.'"`, '“Hij zei ‘hallo.’”'],
   ['pt', '', `"Ele disse 'olá.'"`, '“Ele disse ‘olá.’”'],
   ['ko', '', `"그가 '안녕'"`, '“그가 ‘안녕’”'],
+  // Norwegian, whose dictionary a writer adds: «…»
+  ['nb-NO', '', `"Hun sa hei."`, '«Hun sa hei.»'],
   // Japanese: 「…」 with 『…』 inside, straight after a letter, no spaces
   ['ja', '', `"彼は'はい'と言った"`, '「彼は『はい』と言った」'],
   ['ja', '', `彼は"はい"と言った。"そう"`, '彼は「はい」と言った。「そう」'],
