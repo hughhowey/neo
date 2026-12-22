@@ -2174,21 +2174,21 @@ window.neo.onMenu(async (msg) => {
     const next = nextZoomStep(library.uiZoom, msg.value);
     if (next !== snapZoom(library.uiZoom)) {
       library.uiZoom = next;
-      await writeLibrary(library);
       applyFonts();
+      await writeLibrary(library);
     }
   }
   if (msg.type === 'uiBright') {
     // the tab you're on decides which of the two settings this is
     if (brightAside()) library.uiBrightAside = !document.body.classList.contains('bright');
     else library.uiBright = !document.body.classList.contains('bright');
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'pageTheme') {
     library.pageTheme = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'fontSize') {
     await setEditorFontSize(msg.value);
@@ -2198,21 +2198,23 @@ window.neo.onMenu(async (msg) => {
     if (name) {
       library.fonts = library.fonts || {};
       library.fonts.body = name;
+      applyFonts();
       await writeLibrary(library);
+    } else {
+      applyFonts(); // also undoes a hover preview after Cancel
     }
-    applyFonts(); // also undoes a hover preview after Cancel
   }
   if (msg.type === 'bodyFont') {
     library.fonts = library.fonts || {};
     library.fonts.body = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'dropCap') {
     library.fonts = library.fonts || {};
     library.fonts.dropcap = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
 });
 
