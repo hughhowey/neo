@@ -63,11 +63,11 @@ function parasFromHtml(html, { blanks = false } = {}) {
   // NEO planted for it; neither belongs in a book
   holder.querySelectorAll('p.ghost[data-sec-id]').forEach((g) => {
     const brk = holder.querySelector(`p.scene-break[data-sec-brk="${g.dataset.secId}"]`);
-    if (brk) brk.remove();
+    if (brk && isSceneBreak(brk)) brk.remove();
   });
   holder.querySelectorAll('.darling-anchor, .ph-mark, .ghost').forEach((n) => n.remove());
   const paras = [...holder.querySelectorAll('p')].map((p) => {
-    const sceneBreak = p.classList.contains('scene-break');
+    const sceneBreak = isSceneBreak(p);
     // a LitRPG box line: its spaces are the writer's (columns), so they stay
     const litrpg = !sceneBreak && p.classList.contains('litrpg');
     const poetry = !litrpg && p.classList.contains('poetry');

@@ -5,6 +5,15 @@
 /*  capitals, quotes and dashes                                        */
 /* ================================================================== */
 
+// A break is a line of stars and nothing else. A selection that reaches into
+// the *** and is typed or pasted over leaves the writer's words in the break's
+// own paragraph: those are prose, whatever the paragraph is still called. Every
+// export printed * * * in their place, and the paragraph was gone from the
+// book with nothing on the page to show it (#595).
+function isSceneBreak(p) {
+  return p.classList.contains('scene-break') && /^[\s*]*$/.test(p.textContent);
+}
+
 // Backspace just below a *** (or Delete just above one) removes the break
 // itself — prose never merges into the break's styled paragraph. With the
 // caret on the *** line itself, either key removes the whole break too: a

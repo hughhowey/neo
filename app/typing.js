@@ -226,6 +226,19 @@ function wireChapterBody(body, chId) {
     if (litrpgEnter(key, body, chId)) return;
     if (!handlePoetry(key, body, chId)) handleFlush(key, body, chId);
   });
+  // The moment words land in a break's paragraph (see isSceneBreak), it is
+  // prose; when undo leaves only its stars, it is the break again. Heard
+  // before the chapter is taken down for saving, so the file is right too.
+  const wasBreak = new WeakSet();
+  body.addEventListener('input', (e) => {
+    for (const p of body.querySelectorAll(':scope > p.scene-break')) {
+      if (isSceneBreak(p)) continue;
+      p.classList.remove('scene-break');
+      wasBreak.add(p);
+    }
+    if (!e.inputType || !e.inputType.startsWith('history')) return;
+    for (const p of body.children) if (wasBreak.has(p) && p.textContent.trim() === '***') p.classList.add('scene-break');
+  }, true);
   // the moment writing hits a ghost, it becomes prose
   // (it keeps its data-sec-id so the outline knows it's been written)
   const ghostWas = {}; // each ghost's own words, from before it was written over
