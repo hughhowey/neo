@@ -64,6 +64,7 @@ function wireChapterBody(body, chId) {
     scheduleChapterSave(chId);
     if (nbspMarksEnabled) paintNonBreakingMarks();
     if (spellOn) scheduleSpellRescan(chId, body);
+    if (e.inputType && e.inputType.startsWith('history')) heldPasteUndone();
     updateCounters();
     scheduleNavRefresh();
     if (!typewriterEnabled) revealCaret();

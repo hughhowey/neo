@@ -111,11 +111,13 @@ function mergeDayCounts(ours, theirs) {
 // entry just before it and the clipboard's own count of words. `restore`
 // is what a cut just took from today when this paste puts the same words
 // back (a scene moved): today gets them back, whatever their length. null
-// when the paste counts as typing.
+// when the paste counts as typing. A story counted in characters has its own
+// size of large: a manuscript sheet's worth.
 const PASTE_WORDS = 100;
-function pastedDayCount(entry, before, after, pasted, restore) {
+const PASTE_CHARS = 400;
+function pastedDayCount(entry, before, after, pasted, restore, large = PASTE_WORDS) {
   if (typeof restore === 'number') return { start: after - (dayWords(entry) + restore), end: after };
-  if (!(pasted >= PASTE_WORDS) || after === before) return null;
+  if (!(pasted >= large) || after === before) return null;
   return { start: after - dayWords(entry), end: after };
 }
 // ---- end of daily words rules ----
@@ -133,22 +135,44 @@ function countDayNow() {
 }
 // a block's words for comparing a cut with a paste: letters and digits only
 const clipKey = (s) => String(s || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+// the sprint running in this book, and the words written in it so far
+const runningSprint = () => (sprint && sprint.bookId === book.id && !sprint.done ? sprint : null);
+const sprintWords = (run) => (run ? Math.max(0, bookWordCount() - run.startCount) : 0);
 // the last cut from the manuscript: its words, and what it took from today
+// and from a running sprint
 let lastCut = null;
 function noteCut(text) {
   if (!book) return;
   countDayNow();
   const day = todayStr();
-  const rec = { bookId: book.id, day, key: clipKey(text), had: dayWords((book.dailyCounts || {})[day]) };
+  const run = runningSprint();
+  const ran = sprintWords(run);
+  const rec = { bookId: book.id, day, key: clipKey(text), had: dayWords((book.dailyCounts || {})[day]), run };
   lastCut = rec.key ? rec : null;
   // the cut lands, and is counted, once this event is done
   setTimeout(() => {
     if (lastCut !== rec || !book || book.id !== rec.bookId) return;
     rec.lost = Math.max(0, rec.had - dayWords((book.dailyCounts || {})[todayStr()]));
+    rec.sprintLost = Math.max(0, ran - sprintWords(run));
   }, 0);
 }
-// the last paste left out of today, so its undo and redo stay out too
-let heldPaste = null;
+// the pastes left out of today, latest last, so their undo and redo stay out
+// too: { words, out: undone just now }
+let heldPastes = [];
+// An undo or a redo has just changed the page, and nothing has counted it
+// yet. If a held paste went or came back with it, that much of the change
+// isn't the writer's; the rest (typing taken back in the same step) is.
+function heldPasteUndone() {
+  if (!heldPastes.length || !book || !daySeen || daySeen.bookId !== book.id) return;
+  const change = bookWordCount() - daySeen.total;
+  // the latest one goes first, and the last to go comes back first
+  const p = change < 0 ? [...heldPastes].reverse().find((x) => !x.out && x.words <= -change) : heldPastes.find((x) => x.out && x.words <= change);
+  if (!p) return;
+  p.out = change < 0;
+  const by = p.out ? -p.words : p.words;
+  daySeen.total += by;
+  if (sprint && sprint.bookId === book.id) sprint.startCount += by;
+}
 // Run a paste (or a drop from another app) of `text`, then take a large
 // block back out of today's count and a running sprint's.
 function pasteOffTheDay(text, apply) {
@@ -157,20 +181,30 @@ function pasteOffTheDay(text, apply) {
   const day = todayStr();
   const entry = book.dailyCounts && book.dailyCounts[day] ? { ...book.dailyCounts[day] } : null;
   const before = bookWordCount();
-  const run = sprint && sprint.bookId === book.id ? sprint : null;
+  const run = runningSprint();
+  const ran = sprintWords(run);
   const key = clipKey(text);
-  const moved = lastCut && lastCut.bookId === book.id && lastCut.day === day
-    && typeof lastCut.lost === 'number' && key && key === lastCut.key ? lastCut.lost : undefined;
-  apply();
-  countDayNow();
+  const cut = lastCut && lastCut.bookId === book.id && lastCut.day === day
+    && typeof lastCut.lost === 'number' && key && key === lastCut.key ? lastCut : null;
+  // a sprint waits until the paste's words are told from the writer's: a
+  // pasted chapter must not be what finishes it
+  if (run) sprint = null;
+  try {
+    apply();
+    countDayNow();
+  } finally {
+    if (run) sprint = run;
+  }
   if (!book || todayStr() !== day) return;
   const after = bookWordCount();
-  const next = pastedDayCount(entry, before, after, countWords(text), moved);
-  if (!next) return;
-  if (moved !== undefined) lastCut = null;
-  else {
-    heldPaste = { bookId: book.id, before, after };
-    if (run && sprint === run) sprint.startCount += after - before;
+  const next = pastedDayCount(entry, before, after, countWords(text), cut ? cut.lost : undefined, byChars() ? PASTE_CHARS : PASTE_WORDS);
+  if (!next) { countDayNow(); return; } // typing: the sprint counts it too
+  if (run) run.startCount = after - ran - (cut && cut.run === run ? cut.sprintLost : 0);
+  if (cut) lastCut = null;
+  else if (after > before) {
+    heldPastes = heldPastes.filter((p) => !p.out); // a new edit: what was undone can't be redone
+    heldPastes.push({ words: after - before, out: false });
+    if (heldPastes.length > UNDO_DEPTH) heldPastes.shift();
   }
   book.dailyCounts = book.dailyCounts || {};
   book.dailyCounts[day] = next;
@@ -211,33 +245,24 @@ function trackDailyWords(total) {
   book.dailyCounts = book.dailyCounts || {};
   const today = todayStr();
   const was = book.dailyCounts[today];
-  let seen = daySeen && daySeen.bookId === book.id ? daySeen.total : undefined;
-  // a large paste left out of today, taken back or put back (undo, redo):
-  // still not today's writing
-  let unpasted = false;
-  if (heldPaste && heldPaste.bookId === book.id && seen !== undefined && seen !== total
-    && ((seen === heldPaste.after && total === heldPaste.before) || (seen === heldPaste.before && total === heldPaste.after))) {
-    if (sprint && sprint.bookId === book.id) sprint.startCount += total - seen;
-    seen = undefined;
-    unpasted = true;
-  }
+  const seen = daySeen && daySeen.bookId === book.id ? daySeen.total : undefined;
   const now = nextDayCount(was, total, seen);
   daySeen = { bookId: book.id, total };
   book.dailyCounts[today] = now;
   // a new day, or the writer's cut moving where it began, is saved now; the
   // rest goes with the next save
-  if (!was || unpasted || (seen !== undefined && total !== seen && now.start !== was.start)) scheduleMetaSave();
+  if (!was || (seen !== undefined && total !== seen && now.start !== was.start)) scheduleMetaSave();
   if (sprint && sprint.bookId !== book.id) sprint = null; // a sprint belongs to the book it began in
   if (sprint && total < sprint.startCount) sprint.startCount = total;
   const wordsToday = Math.max(0, book.dailyCounts[today].end - book.dailyCounts[today].start);
   const gc = $('#goal-counter');
   gc.title = byChars() ? t('Today’s characters — click for goals, sprints, and your progress chart') : t("Today's words — click for goals, sprints, and your progress chart");
   if (sprint && !sprint.done) {
-    const sprintWords = total - sprint.startCount;
-    setText(gc, `⚡ ${fmtNum(sprintWords)} / ${fmtNum(sprint.target)}`);
-    if (sprintWords >= sprint.target) {
+    const written = total - sprint.startCount;
+    setText(gc, `⚡ ${fmtNum(written)} / ${fmtNum(sprint.target)}`);
+    if (written >= sprint.target) {
       sprint.done = true;
-      toast((byChars() ? t('Sprint complete — {n} characters. Well earned.', { n: sprintWords }) : t('Sprint complete — {n} words. Well earned.', { n: sprintWords })), 6000);
+      toast((byChars() ? t('Sprint complete — {n} characters. Well earned.', { n: written }) : t('Sprint complete — {n} words. Well earned.', { n: written })), 6000);
     }
   } else {
     const goal = library.dailyGoal || 0;

@@ -4,7 +4,7 @@
 
 'use strict';
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, clipboard } = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -33,6 +33,7 @@ BrowserWindow.prototype.loadFile = function (file, opts) {
   return loadFile.call(this, path.resolve(__dirname, '..', file), opts);
 };
 require('../main.js');
+const { editKey } = require('./e2e-keys');
 
 let wc;
 const js = (code) => wc.executeJavaScript(code, true);
@@ -528,6 +529,138 @@ test('words moved between chapters add nothing to today', async () => {
   await caretAtEnd();
   await type(' wheel');
   assert.equal(await text('goal-counter'), '2 today');
+});
+
+/* ---------- pasted words: a large block isn't today's writing ---------- */
+
+const today = () => text('goal-counter');
+async function paste(words) {
+  clipboard.writeText(words);
+  await tick(150); // the page asks the system for the clipboard, not this process
+  await editKey(wc, 'v');
+  await tick(300);
+}
+async function selectParas(from, to) {
+  await js(`(() => {
+    const body = document.querySelector('.chapter-body');
+    body.focus();
+    const r = document.createRange();
+    r.setStart(body.children[${from}], 0);
+    r.setEnd(body.children[${to}], body.children[${to}].childNodes.length);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+  })()`);
+  await tick(200);
+}
+
+test('a large paste adds nothing to today, nor do its undo and redo; a short one counts', async () => {
+  const id = await shelvedBook('Pasted', [{ title: 'One', paras: [{ text: many(50, 'dune') }] }]);
+  await open(id);
+  await caretAtEnd();
+  await type(' gulls');
+  assert.equal(await today(), '1 today');
+  await tick(1200); // a pause, so the typing is an undo of its own
+  await paste(' ' + many(400, 'reef'));
+  assert.equal(await js('bookWordCount()'), 451);
+  assert.equal(await today(), '1 today');
+  await editKey(wc, 'z');
+  await tick(400);
+  assert.equal(await js('bookWordCount()'), 51);
+  assert.equal(await today(), '1 today');
+  await editKey(wc, 'z', { shift: true });
+  await tick(400);
+  assert.equal(await js('bookWordCount()'), 451);
+  assert.equal(await today(), '1 today');
+  await paste(' ' + many(20, 'kelp'));
+  assert.equal(await today(), '21 today');
+  // typed and pasted in one breath, they are one undo: only the typing is today's
+  await tick(1200);
+  await type(' gulls');
+  await paste(' ' + many(200, 'surf'));
+  assert.equal(await today(), '22 today');
+  const total = await js('bookWordCount()');
+  await editKey(wc, 'z');
+  await tick(400);
+  assert.ok(await js('bookWordCount()') < total - 199);
+  await editKey(wc, 'z', { shift: true });
+  await tick(400);
+  assert.equal(await js('bookWordCount()'), total);
+  assert.equal(await today(), '22 today');
+});
+
+test('a large paste doesn\'t win a sprint, or lose one', async () => {
+  const id = await shelvedBook('Sprint', [{ title: 'One', paras: [{ text: many(50, 'dune') }] }]);
+  await open(id);
+  await caretAtEnd();
+  await js(`sprint = { target: 100, startCount: bookWordCount(), startTime: Date.now(), done: false, bookId: book.id }; updateCounters()`);
+  await type(' gulls');
+  await tick(1200);
+  assert.equal(await today(), '⚡ 1 / 100');
+  await paste(' ' + many(400, 'reef'));
+  assert.equal(await js('sprint.done'), false);
+  assert.equal(await today(), '⚡ 1 / 100');
+  await editKey(wc, 'z');
+  await tick(400);
+  assert.equal(await today(), '⚡ 1 / 100');
+  await js('sprint = null; updateCounters()');
+});
+
+test('a scene cut and pasted back in is a move: today and a sprint stay as they were', async () => {
+  const id = await shelvedBook('Moved', [{ title: 'One', paras: [{ text: many(30, 'dune') }, { text: many(150, 'reef') }, { text: many(40, 'kelp') }] }]);
+  await open(id);
+  await caretAtEnd();
+  await js(`sprint = { target: 100, startCount: bookWordCount(), startTime: Date.now(), done: false, bookId: book.id }; updateCounters()`);
+  await type(' gulls cry');
+  assert.equal(await today(), '⚡ 2 / 100');
+  await selectParas(1, 1);
+  await editKey(wc, 'x');
+  await tick(400);
+  assert.equal(await js('bookWordCount()'), 72);
+  await caretAtEnd();
+  await type(' low\n');
+  await editKey(wc, 'v');
+  await tick(400);
+  assert.equal(await js('bookWordCount()'), 223);
+  assert.equal(await js('sprint.done'), false);
+  assert.equal(await today(), '⚡ 3 / 100');
+  await js('sprint = null; updateCounters()');
+  assert.equal(await today(), '3 today');
+});
+
+/* ---------- counting by characters (Options → Count) ---------- */
+
+test('counted in characters: a sentence pasted is typing, a page isn\'t', async () => {
+  const id = await shelvedBook('Characters', [{ title: 'One', paras: [{ text: many(50, 'dune') }] }]);
+  await js(`library.countUnit = 'chars'`);
+  try {
+    await open(id);
+    await caretAtEnd();
+    assert.equal(await text('word-counter'), '200 characters');
+    assert.equal(await today(), '0 today');
+    await paste(' ' + many(30, 'reef')); // 120 characters: thirty words
+    assert.equal(await today(), '120 today');
+    await paste(' ' + many(150, 'kelp'));
+    assert.equal(await js('bookWordCount()'), 920);
+    assert.equal(await today(), '120 today');
+  } finally {
+    await js(`delete library.countUnit`);
+  }
+});
+
+test('a story counted in words, opened in characters, isn\'t taken for one that just grew long enough to paint', async () => {
+  const id = await shelvedBook('Unpainted', [{ title: 'One', paras: [{ text: many(700, 'dune') }] }]);
+  await js(`backToShelf()`);
+  assert.equal(bookJson(id).wordCount, 700);
+  const asked = await js(`(async () => {
+    const real = window.requestPaint;
+    let n = 0;
+    window.requestPaint = async () => { n++; };
+    library.countUnit = 'chars';
+    try { await openBook(${JSON.stringify(id)}); await new Promise((r) => setTimeout(r, 500)); }
+    finally { window.requestPaint = real; delete library.countUnit; }
+    return n;
+  })()`);
+  assert.equal(asked, 0);
 });
 
 /* ---------- runner ---------- */

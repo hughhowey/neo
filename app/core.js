@@ -619,7 +619,7 @@ const byChars = () => countUnit() === 'chars';
 // mark, but no space, line break, invisible mark or combining accent, so
 // が is one whether typed whole or as か plus its dakuten.
 function countChars(text) {
-  const s = text.replace(/[\s\p{M}​-‍⁠﻿­]+/gu, '');
+  const s = text.replace(/[\s\p{M}\u200B-\u200D\u2060\uFEFF\u00AD]+/gu, '');
   return s.length - (s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) || []).length;
 }
 
@@ -752,6 +752,8 @@ const segmented = (text) => !byChars() && SEGMENTED_SCRIPTS.some((s) => s.chars.
 function countUnitChanged() {
   wordCache = {};
   document.querySelectorAll('.chapter-body > *').forEach((p) => paraWords.delete(p));
+  lastCut = null;
+  heldPastes = [];
   if (!book) return;
   book.wordCount = bookWordCount(); // not a crossing of PAINT_AT
   scheduleMetaSave();

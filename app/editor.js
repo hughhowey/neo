@@ -45,7 +45,7 @@ async function openBook(bookId) {
   forgetSpelling();
   sideCardsKey = '';
   currentChapterId = null; // never carry a chapter reference across books
-  undoStack = []; redoStack = [];
+  undoStack = []; redoStack = []; heldPastes = [];
   chapterHTML = html;
   savedHTML = { ...html };
   for (const chId of Object.keys(html)) knowDisk(bookId, chId, html[chId]);
@@ -74,6 +74,9 @@ async function openBook(bookId) {
   renderChapters();
   restoreNavScroll(); // the Chapters pane where it was left in this book (#587)
   wordsFromDisk(); // what the book holds is not today's writing (#345)
+  // a count kept in the other unit (Options → Count, changed while the book
+  // was closed) isn't a story that just grew long enough to paint
+  if (book.wordCount !== bookWordCount()) { book.wordCount = bookWordCount(); scheduleMetaSave(); }
   renderStickies();
   migrateDarlingAnchors(); // sweep legacy invisible markers out of the prose
   reconcileMarks();        // re-adopt any note marks orphaned by cut/paste
