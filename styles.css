@@ -1520,6 +1520,7 @@ body.full-screen.focus-mode #bottombar:not(:hover):not(.attn) { opacity: 0; }
 .tab:hover { color: #ddd; }
 .tab.active { color: var(--accent); background: #232323; }
 .tab.darlings { margin-left: 18px; }
+body.carrying, body.carrying * { cursor: grabbing !important; } /* words on their way to Darlings */
 .tab.drag-over { background: var(--accent); color: var(--bg); }
 #counters { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
 #counters span { cursor: pointer; user-select: none; }
