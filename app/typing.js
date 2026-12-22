@@ -1002,6 +1002,7 @@ function handleEnter(e, body, chId) {
   if (!isStory(chId) && !block.classList.contains('poetry')) {
     e.preventDefault();
     enterRun = 0;
+    quietJunkSpans(block);
     document.execCommand('insertParagraph');
     syncChapter(body, chId);
     return true;
@@ -1096,11 +1097,12 @@ function handleEnter(e, body, chId) {
     }
 
     // normal Enter — native split so ⌘Z keeps working. The engine's style
-    // spans, from two paragraphs joined, stay on the page (dropJunkSpans keeps
-    // them out of the file): taken off here, the next ⌘Z put the joined
-    // paragraph back without taking it out of the one above, so it stood twice
+    // spans, from two paragraphs joined, stay on the page: taken off here, the
+    // next ⌘Z put the joined paragraph back without taking it out of the one
+    // above, so it stood twice
     e.preventDefault();
     caretOffFootnote(sel);
+    quietJunkSpans(block);
     document.execCommand('insertParagraph');
     syncChapter(body, chId);
     return true;

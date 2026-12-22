@@ -71,6 +71,7 @@ function litrpgEnter(e, body, chId) {
     breakRun++;
     return true;
   }
+  quietJunkSpans(block);
   // the engine's own split, so ⌘Z sees it
   document.execCommand('insertParagraph');
   const cur = caretBlock(body);

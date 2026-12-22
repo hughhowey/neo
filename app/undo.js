@@ -174,6 +174,9 @@ const sameText = (a, b) => a === b || String(a).replace(/&nbsp;/g, ' ') === Stri
 // from the input event: was is the chapter before the edit, now after it
 function noteTyping(chId, was, now, inputType) {
   if (IS_POCKET || was === now) return;
+  // an edit made by the action itself, in the same moment, isn't typing
+  const top = undoStack[undoStack.length - 1];
+  if (top && !top.armed) { typedNow[chId] = now; return; }
   // changed from elsewhere (another device's text): what came before is not ours to put back
   if (typedRun.length && typedNow[chId] !== undefined && typedNow[chId] !== was) typedRun = [];
   if (inputType === 'historyUndo') {
