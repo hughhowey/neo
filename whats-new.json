@@ -4,7 +4,11 @@
     "items": [
       "**Undo you can trust.** Undo now puts the page back exactly as it was, step by step, through joined and split paragraphs, poetry, pastes, scene breaks and Darlings.",
       "**Your words are safer when you sync.** If an older copy of a chapter comes back while NEO is closed, the newer words are waiting in Darlings.",
-      "**Your place is kept** when the window changes size, and words typed over a *** always reach your exports."
+      "**Your place is kept** when the window changes size, and words typed over a *** always reach your exports.",
+      "**Bring your own dictionary.** Options → Custom dictionaries adds spellcheck for any language with a LibreOffice dictionary.",
+      "**Japanese.** NEO speaks 日本語, and Options → Count switches every count from words to characters.",
+      "**UK and German paperbacks.** Five more sizes in Export → Paperback for KDP…",
+      "**Pasting isn't writing.** A paste of 100 words or more joins your book without counting toward today's words or a sprint."
     ]
   },
   {
