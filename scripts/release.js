@@ -87,5 +87,6 @@ console.log(`
 ✅ ${next} is building. In about 15 minutes:
    1. Open https://github.com/hughhowey/neo/releases
    2. Open the ${tag} draft, check the Windows file is NEO-Setup-${next}.exe
+      and both Mac files are there: NEO-${next}.dmg and NEO-${next}-arm64.dmg
    3. Press Publish. Everyone's NEO updates itself from there.
 ${notes ? `\nWhat's in it (a start for the release notes):\n${notes}\n` : ''}`);

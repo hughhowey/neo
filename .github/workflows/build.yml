@@ -96,7 +96,10 @@ jobs:
 
   mac:
     needs: version
-    runs-on: macos-latest
+    # GitHub's Intel Macs. Its Apple silicon ones (macos-latest) run short, and
+    # a job that finds none within 15 minutes is dropped: 2.0.3 never got one.
+    # Either kind packages NEO for both.
+    runs-on: macos-26-intel
     permissions:
       contents: write
     steps:
