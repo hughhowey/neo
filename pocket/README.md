@@ -92,7 +92,6 @@ Punch list, in rough order:
   library.json, but the phone deserves local control)
 - On-screen keyboard testing: composition/autocorrect vs. the editor's
   keydown handlers (hardware keyboards work well already)
-- Syncthing conflict detection: warn when *.sync-conflict files exist
 - Home-screen widget: the bookshelf with real covers, tap a book to write
   (native Android work; the dream feature)
 

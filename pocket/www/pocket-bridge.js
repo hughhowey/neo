@@ -183,7 +183,8 @@
   const bookDir = (bookId) => p(bookId);
 
   // Syncthing writes *.sync-conflict-* beside a file when two devices edited it
-  // offline. Surface them quietly on book open/refresh; never discard them.
+  // offline. Said once, as the book opens (never while writing), and again only
+  // if there are more or fewer; the files themselves are left alone.
   const conflictNotified = new Map();
   async function checkSyncConflicts(bookId) {
     if (!bookId) return 0;
@@ -369,7 +370,6 @@
     // (the size too: Syncthing and iCloud keep the other device's mtime, and
     // two saves in the same second must not look alike)
     chapterStamps: async (bookId) => {
-      checkSyncConflicts(bookId).catch(() => {});
       const out = {};
       try {
         await ready;
@@ -474,7 +474,9 @@
       return kept ? { kept: kept.split('/').pop() } : true;
     },
     readJSON: (bookId, name, fallback) => {
-      if (name === 'darlings') checkSyncConflicts(bookId).catch(() => {});
+      // Darlings are read as a book opens, and again on every refresh of the open one
+      const isOpen = typeof book !== 'undefined' && book && book.id === bookId;
+      if (name === 'darlings' && !isOpen) checkSyncConflicts(bookId).catch(() => {});
       return readJSONFile(p(bookId, name + '.json'), fallback);
     },
     writeJSON: async (bookId, name, data) => { await writeJSONFile(p(bookId, name + '.json'), data); return true; },
