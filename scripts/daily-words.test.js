@@ -10,8 +10,8 @@ const from = app.indexOf('// ---- daily words rules:');
 const to = app.indexOf('// ---- end of daily words rules ----');
 const context = vm.createContext({});
 vm.runInContext(app.slice(from, to), context);
-vm.runInContext('this.api = { dayWords, nextDayCount, mergeDayCounts };', context);
-const { dayWords, nextDayCount, mergeDayCounts } = context.api;
+vm.runInContext('this.api = { dayWords, nextDayCount, mergeDayCounts, pastedDayCount, PASTE_WORDS };', context);
+const { dayWords, nextDayCount, mergeDayCounts, pastedDayCount, PASTE_WORDS } = context.api;
 const plain = (o) => JSON.parse(JSON.stringify(o));
 
 test('a new day starts at the story\'s count', () => {
@@ -60,4 +60,24 @@ test('another device\'s days: the larger tally of a day wins', () => {
   assert.deepEqual(plain(mergeDayCounts(ours, ours)), plain(ours), 'our own file read back changes nothing');
   assert.deepEqual(plain(mergeDayCounts(ours, null)), plain(ours));
   assert.deepEqual(plain(mergeDayCounts(undefined, { d: { start: 'a', end: 1 } })), {});
+});
+
+test('a large paste changes the story, not today', () => {
+  const day = { start: 1000, end: 1300 }; // 300 written today
+  const big = pastedDayCount(day, 1300, 1300 + 2500, 2500);
+  assert.equal(dayWords(big), 300, 'a pasted chapter adds nothing to today');
+  assert.equal(big.end, 3800);
+  assert.equal(pastedDayCount(day, 1300, 1340, 40), null, 'a short paste counts as typing');
+  assert.equal(pastedDayCount(day, 1300, 1300 + PASTE_WORDS, PASTE_WORDS) !== null, true, 'the threshold itself is large');
+  assert.equal(dayWords(pastedDayCount(null, 0, 5000, 5000)), 0, 'a first paste on a new day starts it at nothing');
+});
+
+test('a block cut and pasted back is a move: today gets back what the cut took', () => {
+  // 300 written, then a 500-word scene cut (today reads 0), 20 typed, and the scene pasted back
+  const afterCut = { start: 800, end: 800 }; // the cut, floored at zero
+  const typed = nextDayCount(afterCut, 820, 800);
+  assert.equal(dayWords(typed), 20);
+  const back = pastedDayCount(typed, 820, 1320, 500, 300);
+  assert.equal(dayWords(back), 320, 'the 300 come back, the 20 stay');
+  assert.equal(back.end, 1320);
 });

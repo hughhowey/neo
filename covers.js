@@ -451,9 +451,40 @@ const NeoCovers = (() => {
     return { url: entry.url, template: template.id, lines: laid.lines, ink, authorInk, seed, longAuthor };
   }
 
+  // How much larger the page sets type than the canvas measures it. Lines
+  // are sized from canvas widths, so they fill the tile exactly only when
+  // the two agree. Android's WebView can enlarge page text (the phone's
+  // font size setting, text zoom) without the canvas knowing, and every
+  // line then ran past the tile's edge and was cut off. Measured once, on a
+  // hidden line set like a cover's; 1 wherever the page and canvas agree.
+  let textScale = 0;
+  function pageTextScale() {
+    if (textScale) return textScale;
+    if (typeof document === 'undefined' || !document.body) return 1;
+    const t = TEMPLATES[0], text = 'NEO COVER';
+    const probe = document.createElement('div');
+    probe.className = 'book';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none';
+    probe.innerHTML = '<div class="b-text"><div class="b-title"><span class="b-line"></span></div></div>';
+    const span = probe.querySelector('.b-line');
+    span.style.cssText = `font: ${t.weight} 20px "${t.family}", sans-serif; letter-spacing: 0`;
+    span.textContent = text;
+    document.body.appendChild(probe);
+    const dom = span.getBoundingClientRect().width;
+    probe.remove();
+    const canvas = widthAt100(text, t.family, t.weight, false) / 5;
+    const k = dom && canvas ? dom / canvas : 1;
+    // small differences are rounding; only an enlarged page needs answering
+    textScale = k > 1.02 ? k : 1;
+    document.documentElement.style.setProperty('--cover-text-scale', String(textScale));
+    return textScale;
+  }
+
   // Apply a plan to a tile element: background, template class, ink class,
   // and the title lines themselves (the author line is the window's).
   function dress(el, planned) {
+    const scale = pageTextScale();
     el.classList.remove(...TEMPLATES.map((t) => 'cv-' + t.id), 'cv-light', 'cv-dark', 'cv-scrim',
       'cv-au-light', 'cv-au-dark', 'cv-au-long', 'cv-au-scrim');
     if (planned.authorInk.scrim) el.classList.add('cv-au-scrim');
@@ -468,7 +499,7 @@ const NeoCovers = (() => {
       for (const ln of planned.lines) {
         const span = document.createElement('span');
         span.className = 'b-line' + (ln.small ? ' b-small' : '') + (ln.italic ? ' b-ital' : '');
-        span.style.fontSize = ln.size.toFixed(1) + 'px';
+        span.style.fontSize = (ln.size / scale).toFixed(2) + 'px';
         span.textContent = ln.text;
         titleEl.appendChild(span);
       }
