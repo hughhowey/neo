@@ -2750,6 +2750,7 @@ function createWindow() {
       spellcheck: true
     }
   });
+  if (saved.maximized) win.maximize(); // left filling the screen, it opens that way (#624)
   if (process.platform === 'win32') {
     win.on('query-session-end', holdUpdateForShutdown);
     win.on('session-end', holdUpdateForShutdown);
@@ -2787,7 +2788,7 @@ function createWindow() {
   const remember = () => {
     clearTimeout(rememberTimer);
     if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
-    try { writeSettings({ ...readSettings(), window: win.getNormalBounds() }); } catch (err) { logError('settings', err); }
+    try { writeSettings({ ...readSettings(), window: { ...win.getNormalBounds(), maximized: win.isMaximized() } }); } catch (err) { logError('settings', err); }
   };
   // a drag sends dozens of these a second: the place is written once it settles
   let rememberTimer = null;
