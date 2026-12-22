@@ -32,21 +32,22 @@ function updateCounters() {
     const before = typeof book.wordCount === 'number' ? book.wordCount : total;
     book.wordCount = total;
     scheduleMetaSave();
-    if (before < PAINT_AT && total >= PAINT_AT && !(library.coverArt && library.coverArt.auto === false) && paintable(book)) {
+    if (before < paintAt() && total >= paintAt() && !(library.coverArt && library.coverArt.auto === false) && paintable(book)) {
       requestPaint(book, bookPlainText());
     }
   }
   trackDailyWords(total);
 }
 function updateBookCounters(total, wc) {
-  if (wordMode === 'book') setText(wc, t('{n} words', { n: total }));
+  if (wordMode === 'book') setText(wc, countLabel(total));
+  wc.title = byChars() ? t('Click to cycle book / chapter character count') : t('Click to cycle book / chapter word count');
   const cur = book.chapterOrder.includes(currentChapterId) ? currentChapterId : null;
   const solo = soloStory();
   if (wordMode !== 'book') {
     const n = cur ? chapterWords(cur) : 0;
     setText(wc, cur && chapterKind(cur) !== 'chapter'
-      ? t('{name}: {n} words', { name: chapterName(cur), n })
-      : t('ch. {ch}: {n} words', { ch: cur ? chapterNumber(cur) : 0, n }));
+      ? (byChars() ? t('{name}: {n} characters', { name: chapterName(cur), n }) : t('{name}: {n} words', { name: chapterName(cur), n }))
+      : (byChars() ? t('ch. {ch}: {n} characters', { ch: cur ? chapterNumber(cur) : 0, n }) : t('ch. {ch}: {n} words', { ch: cur ? chapterNumber(cur) : 0, n })));
   }
   const pos = $('#pos-counter');
   setText(pos, library.posMode === 'page'
@@ -104,10 +105,113 @@ function mergeDayCounts(ours, theirs) {
   }
   return out;
 }
+// A paste of PASTE_WORDS words or more was written somewhere else, or on
+// another day: it changes the story's count, not today's. The day's entry
+// after a paste took the story from `before` to `after` words, given the
+// entry just before it and the clipboard's own count of words. `restore`
+// is what a cut just took from today when this paste puts the same words
+// back (a scene moved): today gets them back, whatever their length. null
+// when the paste counts as typing. A story counted in characters has its own
+// size of large: a manuscript sheet's worth.
+const PASTE_WORDS = 100;
+const PASTE_CHARS = 400;
+function pastedDayCount(entry, before, after, pasted, restore, large = PASTE_WORDS) {
+  if (typeof restore === 'number') return { start: after - (dayWords(entry) + restore), end: after };
+  if (!(pasted >= large) || after === before) return null;
+  return { start: after - dayWords(entry), end: after };
+}
 // ---- end of daily words rules ----
 
 // the story's count that today's entry last saw, and for which book
 let daySeen = null;
+
+// ---- pasted words (see pastedDayCount) ----
+// the counters brought up to now, a script's too (it otherwise waits for
+// the typing to pause)
+function countDayNow() {
+  if (!book) return;
+  updateCounters.now = true;
+  try { updateCounters(); } finally { updateCounters.now = false; }
+}
+// a block's words for comparing a cut with a paste: letters and digits only
+const clipKey = (s) => String(s || '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
+// the sprint running in this book, and the words written in it so far
+const runningSprint = () => (sprint && sprint.bookId === book.id && !sprint.done ? sprint : null);
+const sprintWords = (run) => (run ? Math.max(0, bookWordCount() - run.startCount) : 0);
+// the last cut from the manuscript: its words, and what it took from today
+// and from a running sprint
+let lastCut = null;
+function noteCut(text) {
+  if (!book) return;
+  countDayNow();
+  const day = todayStr();
+  const run = runningSprint();
+  const ran = sprintWords(run);
+  const rec = { bookId: book.id, day, key: clipKey(text), had: dayWords((book.dailyCounts || {})[day]), run };
+  lastCut = rec.key ? rec : null;
+  // the cut lands, and is counted, once this event is done
+  setTimeout(() => {
+    if (lastCut !== rec || !book || book.id !== rec.bookId) return;
+    rec.lost = Math.max(0, rec.had - dayWords((book.dailyCounts || {})[todayStr()]));
+    rec.sprintLost = Math.max(0, ran - sprintWords(run));
+  }, 0);
+}
+// the pastes left out of today, latest last, so their undo and redo stay out
+// too: { words, out: undone just now }
+let heldPastes = [];
+// An undo or a redo has just changed the page, and nothing has counted it
+// yet. If a held paste went or came back with it, that much of the change
+// isn't the writer's; the rest (typing taken back in the same step) is.
+function heldPasteUndone() {
+  if (!heldPastes.length || !book || !daySeen || daySeen.bookId !== book.id) return;
+  const change = bookWordCount() - daySeen.total;
+  // the latest one goes first, and the last to go comes back first
+  const p = change < 0 ? [...heldPastes].reverse().find((x) => !x.out && x.words <= -change) : heldPastes.find((x) => x.out && x.words <= change);
+  if (!p) return;
+  p.out = change < 0;
+  const by = p.out ? -p.words : p.words;
+  daySeen.total += by;
+  if (sprint && sprint.bookId === book.id) sprint.startCount += by;
+}
+// Run a paste (or a drop from another app) of `text`, then take a large
+// block back out of today's count and a running sprint's.
+function pasteOffTheDay(text, apply) {
+  if (!book) { apply(); return; }
+  countDayNow();
+  const day = todayStr();
+  const entry = book.dailyCounts && book.dailyCounts[day] ? { ...book.dailyCounts[day] } : null;
+  const before = bookWordCount();
+  const run = runningSprint();
+  const ran = sprintWords(run);
+  const key = clipKey(text);
+  const cut = lastCut && lastCut.bookId === book.id && lastCut.day === day
+    && typeof lastCut.lost === 'number' && key && key === lastCut.key ? lastCut : null;
+  // a sprint waits until the paste's words are told from the writer's: a
+  // pasted chapter must not be what finishes it
+  if (run) sprint = null;
+  try {
+    apply();
+    countDayNow();
+  } finally {
+    if (run) sprint = run;
+  }
+  if (!book || todayStr() !== day) return;
+  const after = bookWordCount();
+  const next = pastedDayCount(entry, before, after, countWords(text), cut ? cut.lost : undefined, byChars() ? PASTE_CHARS : PASTE_WORDS);
+  if (!next) { countDayNow(); return; } // typing: the sprint counts it too
+  if (run) run.startCount = after - ran - (cut && cut.run === run ? cut.sprintLost : 0);
+  if (cut) lastCut = null;
+  else if (after > before) {
+    heldPastes = heldPastes.filter((p) => !p.out); // a new edit: what was undone can't be redone
+    heldPastes.push({ words: after - before, out: false });
+    if (heldPastes.length > UNDO_DEPTH) heldPastes.shift();
+  }
+  book.dailyCounts = book.dailyCounts || {};
+  book.dailyCounts[day] = next;
+  daySeen = { bookId: book.id, total: after };
+  scheduleMetaSave();
+  countDayNow();
+}
 // Text just came in from disk and is on the page: whatever it changed in
 // the count isn't the writer's typing. Called once the page holds it, and
 // before anything can count it as typed.
@@ -152,12 +256,13 @@ function trackDailyWords(total) {
   if (sprint && total < sprint.startCount) sprint.startCount = total;
   const wordsToday = Math.max(0, book.dailyCounts[today].end - book.dailyCounts[today].start);
   const gc = $('#goal-counter');
+  gc.title = byChars() ? t('Today’s characters — click for goals, sprints, and your progress chart') : t("Today's words — click for goals, sprints, and your progress chart");
   if (sprint && !sprint.done) {
-    const sprintWords = total - sprint.startCount;
-    setText(gc, `⚡ ${fmtNum(sprintWords)} / ${fmtNum(sprint.target)}`);
-    if (sprintWords >= sprint.target) {
+    const written = total - sprint.startCount;
+    setText(gc, `⚡ ${fmtNum(written)} / ${fmtNum(sprint.target)}`);
+    if (written >= sprint.target) {
       sprint.done = true;
-      toast(t('Sprint complete — {n} words. Well earned.', { n: sprintWords }), 6000);
+      toast((byChars() ? t('Sprint complete — {n} characters. Well earned.', { n: written }) : t('Sprint complete — {n} words. Well earned.', { n: written })), 6000);
     }
   } else {
     const goal = library.dailyGoal || 0;
@@ -168,10 +273,13 @@ function trackDailyWords(total) {
   }
 }
 
-// Pages, the way a manuscript counts them: 250 words to a page. The page
-// the caret is on counts the story's words before it.
+// Pages, the way a manuscript counts them: 250 words to a page, or the
+// Japanese manuscript sheet's 400 characters. The page the caret is on
+// counts the story's words before it.
 const WORDS_PER_PAGE = 250;
-const pageCount = (words) => Math.max(1, Math.ceil(words / WORDS_PER_PAGE));
+const CHARS_PER_PAGE = 400;
+const perPage = () => (byChars() ? CHARS_PER_PAGE : WORDS_PER_PAGE);
+const pageCount = (words) => Math.max(1, Math.ceil(words / perPage()));
 function currentPage(cur) {
   let before = 0;
   for (const chId of book.chapterOrder) {
@@ -190,7 +298,7 @@ function currentPage(cur) {
     }
     before += n;
   }
-  return Math.min(pageCount(bookWordCount()), Math.floor(before / WORDS_PER_PAGE) + 1);
+  return Math.min(pageCount(bookWordCount()), Math.floor(before / perPage()) + 1);
 }
 // click: chapter of chapters ↔ page of pages
 $('#pos-counter').onclick = () => {
@@ -274,8 +382,8 @@ function persistChapter(chId, html) {
   const run = async () => {
     let r = await window.neo.writeChapter(bookId, chId, html, diskKnown[key]);
     for (let tries = 0; r && typeof r.conflict === 'string' && tries < 3; tries++) {
-      knowDisk(bookId, chId, r.conflict);
       if (worthKeeping(bookId, chId, r.conflict, html)) await keepOtherDeviceVersion(bookId, chId, r.conflict);
+      if (book && book.id === bookId && !book.chapterOrder.includes(chId)) return false;
       r = await window.neo.writeChapter(bookId, chId, html, r.conflict);
     }
     if (r && typeof r.conflict === 'string') throw new Error('chapter keeps changing on disk');
@@ -304,7 +412,9 @@ function persistChapter(chId, html) {
 // Nor is a copy kept twice: one already in the book is enough.
 function worthKeeping(bookId, chId, disk, mine) {
   if (!wordsBeyond(disk, mine)) return false;
-  if (book && book.id === bookId && book.chapterOrder.some((c) => c !== chId && chapterHTML[c] === disk)) return false;
+  if (book && book.id === bookId && savedOrder.some((c) => (
+    c !== chId && book.chapterOrder.includes(c) && diskKnown[bookId + '/' + c] === disk
+  ))) return false;
   return true;
 }
 
@@ -316,35 +426,73 @@ function twinChapterTitle(title) {
   const when = new Date().toLocaleTimeString(NeoI18n.getLocale(), { hour: 'numeric', minute: '2-digit' });
   return ((title || '') + ' ' + t('from other device, {time}', { time: when })).trim();
 }
+// Keep an incomplete recovery's id across retries, including when its file
+// was saved but book.json could not be written.
+const pendingTwins = new Map();
 async function keepOtherDeviceVersion(bookId, chId, disk) {
-  const twinId = 'ch-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-  if (book && book.id === bookId) {
-    const idx = book.chapterOrder.indexOf(chId);
-    book.chapterOrder.splice(idx < 0 ? book.chapterOrder.length : idx + 1, 0, twinId);
-    book.chapterTitles = book.chapterTitles || {};
-    book.chapterTitles[twinId] = twinChapterTitle(book.chapterTitles[chId]);
-    chapterHTML[twinId] = disk;
-    wordsFromDisk(); // the other device's copy is not today's writing (#345)
-    await persistChapter(twinId, disk);
-    await saveMeta();
-    const caret = captureCaret();
-    const keepScroll = $('#paper-scroll').scrollTop;
-    renderChapters();
-    $('#paper-scroll').scrollTop = keepScroll;
-    if (caret) restoreCaret(caret);
-    updateCounters();
-    scheduleNavRefresh();
-    toast(t('This chapter also changed on another device. That version is saved as the chapter after it.'), 8000);
-    return;
+  const key = bookId + '/' + chId;
+  let twins = pendingTwins.get(key);
+  if (!twins) pendingTwins.set(key, twins = new Map());
+  let twinId = twins.get(disk);
+  if (!twinId) {
+    twinId = 'ch-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    twins.set(disk, twinId);
   }
-  await window.neo.writeChapter(bookId, twinId, disk);
-  const meta = await window.neo.readBookMeta(bookId);
-  if (!meta || !Array.isArray(meta.chapterOrder)) return;
-  const idx = meta.chapterOrder.indexOf(chId);
-  meta.chapterOrder.splice(idx < 0 ? meta.chapterOrder.length : idx + 1, 0, twinId);
-  meta.chapterTitles = meta.chapterTitles || {};
-  meta.chapterTitles[twinId] = twinChapterTitle(meta.chapterTitles[chId]);
-  await writeBookMeta(bookId, meta);
+  if (diskKnown[bookId + '/' + twinId] !== disk) {
+    await window.neo.writeChapter(bookId, twinId, disk);
+    knowDisk(bookId, twinId, disk);
+  }
+
+  function addTwin(meta) {
+    if (meta.chapterOrder.includes(twinId)) return;
+    const idx = meta.chapterOrder.indexOf(chId);
+    meta.chapterOrder.splice(idx < 0 ? meta.chapterOrder.length : idx + 1, 0, twinId);
+    meta.chapterTitles = meta.chapterTitles || {};
+    meta.chapterTitles[twinId] = twinChapterTitle(meta.chapterTitles[chId]);
+  }
+
+  if (book && book.id === bookId && !shelfExport) {
+    addTwin(book);
+    if (chapterHTML[twinId] === undefined) {
+      chapterHTML[twinId] = disk;
+      savedHTML[twinId] = disk;
+      wordsFromDisk(); // the other device's copy is not today's writing (#345)
+    }
+    if (!await saveMeta()) throw new Error('recovery chapter metadata was not saved');
+  } else {
+    const meta = await window.neo.readBookMeta(bookId);
+    if (!meta || !Array.isArray(meta.chapterOrder)) throw new Error('could not read the recovery chapter metadata');
+    addTwin(meta);
+    const stamp = await writeBookMeta(bookId, meta, meta.chapterOrder);
+    if (typeof stamp !== 'string') throw new Error('recovery chapter metadata was not saved');
+  }
+  twins.delete(disk);
+  if (!twins.size) pendingTwins.delete(key);
+
+  if (!book || book.id !== bookId || shelfExport) return;
+  const caret = captureCaret();
+  const keepScroll = $('#paper-scroll').scrollTop;
+  renderChapters();
+  $('#paper-scroll').scrollTop = keepScroll;
+  if (caret) restoreCaret(caret);
+  updateCounters();
+  scheduleNavRefresh();
+  toast(t('This chapter also changed on another device. That version is saved as the chapter after it.'), 8000);
+}
+
+// Only remove a chapter file once book.json has let it go and the last
+// queued local write has settled. The bridge can keep a newer disk revision.
+async function removeChapterFile(bookId, chId) {
+  const key = bookId + '/' + chId;
+  if (chapterChain[key]) await chapterChain[key];
+  if (!book || book.id !== bookId || book.chapterOrder.includes(chId)) return;
+  if (savedOrder.includes(chId)) throw new Error('chapter removal was not saved in book.json');
+  const result = await window.neo.deleteChapter(bookId, chId, diskKnown[key]);
+  if (result && result.kept) {
+    toast(t('A different version of this chapter was kept in the book’s chapters folder as {file}.', { file: result.kept }), 8000);
+    return true;
+  }
+  return false;
 }
 
 function scheduleChapterSave(chId) {
@@ -380,9 +528,13 @@ function metaSig(m) {
   return JSON.stringify(c);
 }
 
+const metaSaveRetry = new Set();
+function saveMetaInBackground() {
+  saveMeta().catch((err) => window.neo.logError('save book metadata: ' + (err && err.message || err)));
+}
 function scheduleMetaSave() {
   clearTimeout(saveTimers.meta);
-  saveTimers.meta = setTimeout(saveMeta, 800);
+  saveTimers.meta = setTimeout(saveMetaInBackground, 800);
 }
 // Chapters taken out of the book here since book.json was last saved are
 // named in it, so another device can tell "deleted there" from "never heard
@@ -402,20 +554,31 @@ async function saveMeta(again) {
   for (const c of book.chapterOrder) knownChapters.add(c);
   const sig = metaSig(book);
   const order = [...book.chapterOrder];
-  const stamp = await writeBookMeta(bookId, book, [...knownChapters]);
+  let stamp;
+  try {
+    stamp = await writeBookMeta(bookId, book, [...knownChapters]);
+  } catch (err) {
+    // A rejected write may have held only a new caret position, which isn't
+    // in metaSig. The next flush must retry even if nothing else changed.
+    metaSaveRetry.add(bookId);
+    throw err;
+  }
+  if (typeof stamp === 'string') metaSaveRetry.delete(bookId);
   // the answer belongs to the book that was saved; another one may be open now
-  if (!book || book.id !== bookId) return;
+  if (!book || book.id !== bookId) return typeof stamp === 'string';
   if (stamp && Array.isArray(stamp.unseen)) {
     // another device added a chapter since this one last looked: nothing was
     // written. Take the chapter in, then save (once; the next save tries again)
     if (again) return;
     await refreshFromDisk();
-    if (book && book.id === bookId) await saveMeta(true);
-    return;
+    if (book && book.id === bookId) return saveMeta(true);
+    return false;
   }
-  if (typeof stamp === 'string') book.modified = stamp;
+  if (typeof stamp !== 'string') return false;
+  book.modified = stamp;
   savedMetaSig = sig;
   savedOrder = order;
+  return true;
 }
 
 function flushAllSaves(e) {
@@ -456,7 +619,7 @@ function flushAllSaves(e) {
   flushAux();
   flushStickiesSave();
   flushSidecars();
-  if (moved || metaSig(book) !== savedMetaSig) saveMeta();
+  if (moved || metaSaveRetry.has(book.id) || metaSig(book) !== savedMetaSig) saveMetaInBackground();
 }
 
 /* ================================================================== */
@@ -520,19 +683,58 @@ async function thinSnapshots(neo, bookId, snaps, now) {
   if (snaps.uncertain) return; // see loadSnaps
   for (const gone of snapsToThin(snaps, now)) {
     const i = snaps.findIndex((s) => s.name === gone);
-    const next = snaps[i + 1];
-    if (i < 0 || !next) continue;
-    for (const f of snaps[i].files) {
-      if (!f.endsWith('.html') || next.files.has(f)) continue;
-      const text = await neo.snapshotRead(bookId, snaps[i].name, f);
-      if ((await neo.snapshotWrite(bookId, next.name, f, text)) === false) { next.files.add(f); continue; } // already there: its own
-      const copy = await neo.snapshotRead(bookId, next.name, f);
-      if (copy !== text) throw new Error(`snapshot thinning: ${f} did not copy to ${next.name} intact`);
-      next.files.add(f);
-    }
+    if (i < 0 || !snaps[i + 1]) continue;
+    await handSnapshotOn(neo, bookId, snaps, i);
     await neo.snapshotRemove(bookId, gone);
     snaps.splice(i, 1);
   }
+}
+// snaps[i]'s chapters, copied into the next snapshot where it lacks them
+async function handSnapshotOn(neo, bookId, snaps, i) {
+  const next = snaps[i + 1];
+  if (!next) return; // the newest: no later snapshot reads from it
+  for (const f of snaps[i].files) {
+    if (!f.endsWith('.html') || next.files.has(f)) continue;
+    const text = await neo.snapshotRead(bookId, snaps[i].name, f);
+    if ((await neo.snapshotWrite(bookId, next.name, f, text)) === false) { next.files.add(f); continue; } // already there: its own
+    const copy = await neo.snapshotRead(bookId, next.name, f);
+    if (copy !== text) throw new Error(`snapshot thinning: ${f} did not copy to ${next.name} intact`);
+    next.files.add(f);
+  }
+}
+// One snapshot the writer deletes (#581): its chapters go on to the next one
+// first, as thinning does, so every later snapshot still reads whole; then it
+// goes to the system trash. Not while the order is uncertain (see loadSnaps).
+async function deleteOneSnapshot(neo, bookId, snaps, name) {
+  if (snaps.uncertain) throw new Error('snapshot order uncertain');
+  const i = snaps.findIndex((s) => s.name === name);
+  if (i < 0) return false;
+  await handSnapshotOn(neo, bookId, snaps, i);
+  await (neo.snapshotTrash || neo.snapshotRemove)(bookId, name);
+  snaps.splice(i, 1);
+  return true;
+}
+async function askDeleteSnapshot(name) {
+  if (!book) return;
+  const bookId = book.id;
+  const bin = navigator.platform.toLowerCase().includes('win') ? t('Moves it to the Recycle Bin. Your book as it is now doesn’t change.')
+    : t('Moves it to the Trash. Your book as it is now doesn’t change.');
+  const choice = await optionModal(t('Delete this snapshot?'), null,
+    [{ label: t('Delete Snapshot'), desc: bin, danger: true, value: 'delete' }]);
+  if (choice !== 'delete' || !book || book.id !== bookId) return;
+  const run = async () => deleteOneSnapshot(window.neo, bookId, await loadSnaps(bookId, true), name);
+  const p = snapChain.catch(() => {}).then(run);
+  snapChain = p;
+  try {
+    await p;
+  } catch (err) {
+    logSnap(err);
+    toast(t('NEO couldn’t delete that snapshot.'), 4000);
+    return;
+  }
+  if (!book || book.id !== bookId) return;
+  if (snapShown && snapShown.name === name) showDarlingsAgain();
+  else renderSnapList();
 }
 // where a chapter's text at snapshots[i] is: the newest snapshot at or
 // before it holding the file (snapshots oldest first, each with `files`)
@@ -829,7 +1031,16 @@ async function renderSnapList() {
     const what = i === 0 ? t('The whole book') : s.changed ? t('{n} chapters changed since previous snapshot', { n: s.changed }) : t('No chapters changed since previous snapshot');
     const on = snapShown && snapShown.name === s.name;
     const b = item(s.kind === SNAP_KEPT ? 'snap-k' : 'snap-a', when, snapWhy(s.kind) + ' · ' + what, on, () => showSnapshot(s.name));
-    b.title = t('{n} words', { n: s.words });
+    b.title = countLabel(s.words);
+    // right-click (or Delete on the focused one) takes a snapshot away (#581)
+    b.addEventListener('contextmenu', async (e) => {
+      e.preventDefault();
+      const pick = await popMenu(e.clientX, e.clientY, [{ label: t('Delete Snapshot…'), value: 'delete', danger: true }], { from: b });
+      if (pick === 'delete') askDeleteSnapshot(s.name);
+    });
+    b.addEventListener('keydown', (e) => {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); askDeleteSnapshot(s.name); }
+    });
     if (on && snapShown.diff) {
       // the chapters that differ from today, to jump to
       const sub = document.createElement('div');
@@ -1070,9 +1281,16 @@ async function restoreSnapshot(chId) {
   }
   wordCache = {};
   for (const c of chId ? [chId] : book.chapterOrder) await persistChapter(c);
+  const bookId = book.id;
   await saveMeta();
   // chapters added since: out of the book, their words in the snapshot just taken
-  for (const c of gone) { delete chapterHTML[c]; await window.neo.deleteChapter(book.id, c); }
+  let kept = false;
+  for (const c of gone) {
+    if (!book || book.id !== bookId) return;
+    delete chapterHTML[c];
+    if (await removeChapterFile(bookId, c)) kept = true;
+  }
+  if (!book || book.id !== bookId) return;
   showDarlingsAgain();
   switchTab('manuscript');
   renderChapters();
@@ -1082,8 +1300,10 @@ async function restoreSnapshot(chId) {
   updateCounters();
   scheduleNavRefresh();
   const undo = IS_MAC ? '⌘Z' : 'Ctrl+Z';
-  toast(chId ? t('Chapter restored from {when}. {undo} undoes it; the text it replaced is in a snapshot too.', { when: snapWhen(snap.at), undo })
-    : t('Book restored from {when}. {undo} undoes it; the book as it was is in a snapshot too.', { when: snapWhen(snap.at), undo }), 7000);
+  if (!kept) {
+    toast(chId ? t('Chapter restored from {when}. {undo} undoes it; the text it replaced is in a snapshot too.', { when: snapWhen(snap.at), undo })
+      : t('Book restored from {when}. {undo} undoes it; the book as it was is in a snapshot too.', { when: snapWhen(snap.at), undo }), 7000);
+  }
 }
 
 // Esc on a snapshot goes back to the darlings (first, before the editor's
@@ -1131,6 +1351,66 @@ function wordsBeyond(a, b) {
   const there = bag(b);
   for (const [w, n] of bag(a)) if (n > (there.get(w) || 0)) return true;
   return false;
+}
+
+// A book opened after a sync put an older copy of a chapter back while it was
+// closed (#526): `had` is the version of each chapter this computer last had
+// (last words, main.js), `html` what the library holds now. The page keeps
+// what the library has; the words it has lost go to Darlings, as they do when
+// the same thing happens with the book open. The sure sign is the library's
+// file being older than this computer's copy. A newer file that only lost
+// words is most likely a cut made on the other device, so there a few words
+// trimmed are let go, and a passage gone is kept.
+// → the chapters whose words are to be kept
+const LOST_PASSAGE = 50; // words
+const chapterParas = (html) => String(html || '').split(/<\/p>/i).map((p) => p.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()).filter((p) => /[\p{L}\p{N}]/u.test(p));
+function lostWords(html, had, { removed = [], elsewhere = [] } = {}) {
+  // a paragraph the book still has somewhere (a chapter split or joined on
+  // the other device, a passage already in Darlings) is not lost
+  const here = new Set([...Object.values(html), ...elsewhere].flatMap(chapterParas));
+  const count = (list) => list.reduce((n, p) => n + p.split(' ').length, 0);
+  return Object.keys(had).filter((chId) => {
+    const was = had[chId];
+    const now = html[chId];
+    if (now === was.html || !chapterParas(was.html).some((p) => !here.has(p))) return false;
+    // not in the book any more: taken out on purpose (book.json says so), or
+    // an older book.json came back, from before the chapter was written
+    if (now === undefined) return !removed.includes(chId);
+    if (now === '') return false; // a file still on its way, not a chapter emptied
+    if (was.older) return wordsBeyond(was.html, now);
+    return onlyDrops(was.html, now) && count(chapterParas(was.html)) - count(chapterParas(now)) >= LOST_PASSAGE;
+  });
+}
+async function rescueLastWords(bookId, html, had) {
+  const lost = lostWords(html, had, { removed: book.removedChapters, elsewhere: darlings.map((d) => d.html || escHtml(d.text || '').replace(/\n+/g, '</p>')) });
+  const cards = lost.map((chId, i) => {
+    const holder = document.createElement('div');
+    holder.innerHTML = had[chId].html;
+    const at = book.chapterOrder.indexOf(chId);
+    return {
+      id: 'd-' + Date.now().toString(36) + '-' + i,
+      html: had[chId].html,
+      text: [...holder.children].map((p) => p.textContent).join('\n\n').slice(0, 2000),
+      chapterId: chId,
+      chapterLabel: at >= 0 ? chapterName(chId) : t('Manuscript'),
+      date: new Date().toISOString()
+    };
+  });
+  try {
+    if (cards.length) {
+      darlings.unshift(...cards);
+      await writeSidecar(bookId, 'darlings', darlings);
+      if (currentTab === 'darlings') renderDarlings();
+      toast(t('This book changed while NEO was closed. The words it no longer has are in Darlings.'), 9000);
+      window.neo.logError('last words: older copies of ' + cards.map((c) => c.chapterId).join(', ') + ' in ' + bookId + '; the newer words went to Darlings');
+    }
+  } catch { return; } // not safe in Darlings yet: this computer's copies stay for the next time
+  // what the library holds is now what this computer last had (a chapter
+  // written to since then has its newer copy already)
+  for (const chId of Object.keys(html)) {
+    if (html[chId] && (!had[chId] || had[chId].html !== html[chId]) && savedHTML[chId] === html[chId]) window.neo.keepLastWords(bookId, chId, html[chId]).catch(() => {});
+  }
+  for (const chId of Object.keys(had)) if (html[chId] === undefined) window.neo.keepLastWords(bookId, chId, null).catch(() => {});
 }
 
 let refreshing = false;
@@ -1301,7 +1581,6 @@ async function refreshFromDisk() {
       if (currentTab === 'darlings') renderDarlings();
     }
     let adopted = 0;
-    let conflicts = 0;
     const replaced = []; // page text a disk copy would otherwise have taken away
     for (const { chId, st, before, disk } of fresh) {
       if (!book.chapterOrder.includes(chId)) continue;
@@ -1334,27 +1613,13 @@ async function refreshFromDisk() {
         knowDisk(bookId, chId, disk);
         wordCache[chId] = null;
         adopted++;
-      } else if (!worthKeeping(bookId, chId, disk, chapterHTML[chId])) {
-        // an older copy (see worthKeeping): the page's words go over it
-        savedHTML[chId] = disk;
-        knowDisk(bookId, chId, disk);
-        persistChapter(chId);
       } else {
-        savedHTML[chId] = disk; // what's on disk now; our text goes over it on the next save
-        knowDisk(bookId, chId, disk);
-        const idx = book.chapterOrder.indexOf(chId);
-        const twinId = 'ch-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-        book.chapterOrder.splice(idx + 1, 0, twinId);
-        book.chapterTitles = book.chapterTitles || {};
-        book.chapterTitles[twinId] = twinChapterTitle(book.chapterTitles[chId]);
-        chapterHTML[twinId] = disk;
-        persistChapter(twinId, disk);
-        persistChapter(chId);
-        scheduleMetaSave();
-        conflicts++;
+        // Use the same recovery as a save that discovers the conflict.
+        // Leave the expected revision alone so the write compares against it.
+        persistChapter(chId).catch((err) => window.neo.logError('chapter refresh: ' + (err && err.message || err)));
       }
     }
-    if (restructured || adopted || conflicts) {
+    if (restructured || adopted) {
       const caret = captureCaret();
       const keepScroll = $('#paper-scroll').scrollTop;
       renderChapters();
@@ -1379,8 +1644,7 @@ async function refreshFromDisk() {
         writeSidecar(bookId, 'darlings', darlings);
       }
       if (currentTab === 'darlings' && (restructured || replaced.length)) renderDarlings();
-      if (conflicts) toast(t('This chapter also changed on another device. That version is saved as the chapter after it.'), 8000);
-      else if (replaced.length) toast(t('Updated from your other device — the text it replaced is in Darlings'), 8000);
+      if (replaced.length) toast(t('Updated from your other device — the text it replaced is in Darlings'), 8000);
       else toast(t('Updated from your other device'));
     } else if (dayMoved) {
       updateCounters();

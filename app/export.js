@@ -11,6 +11,42 @@ function safeName(s) {
   return clean(s || '') || clean(t('Untitled'));
 }
 
+// What a chapter file holds outside a paragraph is still the writer's words:
+// a <div>, a cell, a quotation, a run of lines joined by <br>. NEO writes only
+// <p>s, but books are plain files — a chapter from an older NEO, from another
+// device, or mended by hand can carry a block that isn't one, and every export
+// used to drop its words without saying so (#595). Each block gives up its
+// wrapper, and the text between the paragraphs becomes the paragraph it reads
+// as; a block with no words in it adds nothing, so no blank lines appear.
+const PARA_BLOCKS = 'div, section, article, header, footer, main, aside, nav, blockquote, figure, figcaption, address, li, ul, ol, dl, dd, dt, table, thead, tbody, tfoot, tr, td, th, caption, pre, h1, h2, h3, h4, h5, h6';
+function paragraphsOf(holder) {
+  const kids = [...holder.childNodes];
+  // (whitespace between the paragraphs is not words)
+  const stray = kids.some((n) => (n.nodeType === Node.ELEMENT_NODE ? n.tagName !== 'P' : !!n.data.trim()));
+  const blocks = holder.querySelectorAll(PARA_BLOCKS);
+  if (!stray && !blocks.length) return; // every chapter NEO wrote
+  for (const el of [...blocks]) {
+    // (the holder isn't in the document, so isConnected is false for all of it)
+    if (holder.contains(el) && !el.closest('p')) el.replaceWith(...el.childNodes);
+  }
+  const nodes = [...holder.childNodes];
+  if (nodes.every((n) => n.nodeType === Node.ELEMENT_NODE && n.tagName === 'P')) return;
+  holder.replaceChildren();
+  let p = null;
+  const close = () => {
+    if (p && !p.textContent.trim()) p.remove();
+    p = null;
+  };
+  for (const n of nodes) {
+    if (n.nodeType === Node.ELEMENT_NODE && n.tagName === 'P') { close(); holder.appendChild(n); continue; }
+    if (n.nodeType === Node.ELEMENT_NODE && n.tagName === 'BR') { close(); continue; }
+    if (!p && n.nodeType === Node.TEXT_NODE && !n.data.trim()) continue; // the space between paragraphs
+    if (!p) p = holder.appendChild(document.createElement('p'));
+    p.appendChild(n);
+  }
+  close();
+}
+
 // Every paragraph is rebuilt from its text runs, so exports carry only
 // author-meaningful markup: text, bold, italic, alignment, scene breaks.
 // Stray spans, inline styles, trailing <br>s, and the no-break spaces the
@@ -22,15 +58,16 @@ function safeName(s) {
 function parasFromHtml(html, { blanks = false } = {}) {
   const holder = document.createElement('div');
   holder.innerHTML = html || '';
+  paragraphsOf(holder);
   // an unwritten outline section is a ghost paragraph plus the scene break
   // NEO planted for it; neither belongs in a book
   holder.querySelectorAll('p.ghost[data-sec-id]').forEach((g) => {
     const brk = holder.querySelector(`p.scene-break[data-sec-brk="${g.dataset.secId}"]`);
-    if (brk) brk.remove();
+    if (brk && isSceneBreak(brk)) brk.remove();
   });
   holder.querySelectorAll('.darling-anchor, .ph-mark, .ghost').forEach((n) => n.remove());
   const paras = [...holder.querySelectorAll('p')].map((p) => {
-    const sceneBreak = p.classList.contains('scene-break');
+    const sceneBreak = isSceneBreak(p);
     // a LitRPG box line: its spaces are the writer's (columns), so they stay
     const litrpg = !sceneBreak && p.classList.contains('litrpg');
     const poetry = !litrpg && p.classList.contains('poetry');
@@ -171,7 +208,7 @@ function manuscriptSections() {
   return sections.filter((s) => s.kind === 'chapter' || s.kind === 'part' || s.kind === 'epigraph').map((s) => ({
     kind: s.kind, heading: s.heading || '', partTitle: s.partTitle || '',
     paras: s.paras.map((p) => ({ sceneBreak: p.sceneBreak, blank: !!p.blank, poetry: p.poetry, flush: p.flush, litrpg: !!p.litrpg, align: p.align, runs: p.runs || [] })),
-    words: s.paras.reduce((n, p) => n + (p.sceneBreak ? 0 : countWords(p.text || '')), 0)
+    words: s.paras.reduce((n, p) => n + (p.sceneBreak ? 0 : wordsOf(p.text || '')), 0) // the standard counts words, whatever NEO counts
   }));
 }
 // the name on the book, as NEO knows it ("Anonymous", the screen's stand-in

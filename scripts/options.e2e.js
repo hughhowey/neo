@@ -69,6 +69,29 @@ const closeOpts = async () => { await js(`document.querySelector('.options-modal
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
+test('Options keeps keyboard focus inside and returns it on Escape', async () => {
+  await clickTab('manuscript');
+  await caretInFirst();
+  const anchor = await js('getSelection().anchorOffset');
+  const tab = async (modifiers = []) => {
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab', modifiers });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab', modifiers });
+    await tick();
+      };
+  await openOpts();
+  assert.match(await js('document.activeElement.className'), /m-ok/);
+  await tab();
+  assert.equal(await js(`document.activeElement === document.querySelector('.opt-panel').querySelector('button:enabled, input:enabled, select:enabled')`), true);
+  await tab(['shift']);
+  assert.match(await js('document.activeElement.className'), /m-ok/);
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  await tick();
+  assert.equal(await js('!!document.querySelector(".options-modal")'), false);
+  assert.match(await js('document.activeElement.className'), /chapter-body/);
+  assert.equal(await js('getSelection().anchorOffset'), anchor);
+});
+
 test('a library from before 2.0 that used nothing behind the switch starts with every feature off, on disk', async () => {
   assert.equal(await js('Object.values(library.features).some(Boolean)'), false);
   assert.equal(Object.values(onDisk().features).some(Boolean), false);
@@ -310,6 +333,32 @@ test('Options still changes Markdown emphasis and closes with Escape', async () 
   assert.equal(onDisk().markdownOff, undefined);
   await js(`document.querySelector('.options-modal').closest('.modal-backdrop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
   assert.equal(await js(`!!document.querySelector('.options-modal')`), false);
+});
+
+test('Count: characters recount the book, keep today, and label every count; words come back the same', async () => {
+  const pick = async (unit) => {
+    await js(`(() => { const s = document.querySelector('.options-modal [data-opt="countUnit"]'); s.value = '${unit}'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await tick(300);
+  };
+  await clickTab('manuscript');
+  const words = await js('bookWordCount()');
+  const today = await js(`document.getElementById('goal-counter').textContent`);
+  await openOpts();
+  assert.equal(await js(`document.querySelector('.options-modal [data-opt="countUnit"]').value`), 'words');
+  await pick('chars');
+  assert.equal(onDisk().countUnit, 'chars');
+  const chars = await js(`book.chapterOrder.filter((id) => isStory(id)).reduce((n, id) => n + countChars(chapterText(id)), 0)`);
+  assert.ok(chars > words);
+  assert.equal(await js('bookWordCount()'), chars);
+  assert.equal(await js('book.wordCount'), chars);
+  assert.match(await js(`document.getElementById('word-counter').textContent`), /characters/);
+  assert.equal(await js(`document.getElementById('goal-counter').textContent`), today, 'switching is not writing');
+  await pick('words');
+  assert.equal(onDisk().countUnit, 'words');
+  assert.equal(await js('bookWordCount()'), words);
+  assert.match(await js(`document.getElementById('word-counter').textContent`), /words/);
+  assert.equal(await js(`document.getElementById('goal-counter').textContent`), today);
+  await closeOpts();
 });
 
 async function main() {

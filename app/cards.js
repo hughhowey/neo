@@ -489,7 +489,7 @@ function boardAddCard(board) {
   board.appendChild(add);
 }
 
-const cardWords = (n) => (n ? t('{n} words', { n: n.toLocaleString() }) : '');
+const cardWords = (n) => (n ? countLabel(n.toLocaleString()) : '');
 const quoted = (s) => '“' + (s.length > 220 ? s.slice(0, 220).trim() + '…' : s) + '”';
 
 function chapterCard(chId, opening, solo) {
@@ -1274,7 +1274,7 @@ function sectionToChapter(chId, segIdx) {
   if (seg.id) book.sectionNotes[chId] = book.sectionNotes[chId].filter((s) => s.id !== seg.id);
   const prose = seg.ps.filter((p) => !p.classList.contains('ghost'));
   for (const p of prose) delete p.dataset.secId;
-  const html = prose.length ? prose.map((p) => p.outerHTML).join('') : '<p><br></p>';
+  const html = prose.length ? captureParas(prose) : '<p><br></p>';
   const newId = newEntryId();
   book.chapterOrder.splice(book.chapterOrder.indexOf(chId) + 1, 0, newId);
   chapterHTML[newId] = html;
@@ -1597,12 +1597,15 @@ async function deleteSelectedCards() {
   }
   const scenes = cells.filter((c) => c.dataset.kind === 'scene').sort((a, b) => Number(b.dataset.scene) - Number(a.dataset.scene));
   for (const c of scenes) await deleteSceneToDarlings(c, true);
-  for (const chId of chapters) await deleteChapterToDarlings(chId, true);
+  let kept = false;
+  for (const chId of chapters) {
+    if (await deleteChapterToDarlings(chId, true)) kept = true;
+  }
   for (const c of cells.filter((x) => x.dataset.kind === 'loose')) await removeLooseCard(c.dataset.loose, true);
   renderLooseCards();
   if (currentTab === 'outline') renderOutline();
   updateCounters();
-  toast(t('{n} cards removed — their writing is in Darlings, or {key} to undo', { n: cells.length, key: KZ }), 6000);
+  if (!kept) toast(t('{n} cards removed — their writing is in Darlings, or {key} to undo', { n: cells.length, key: KZ }), 6000);
 }
 
 function beginCardDrag(st) {
@@ -2135,7 +2138,7 @@ function renderLooseCards() {
       if (!c.text) text.textContent = c.title || (first.length > 120 ? first.slice(0, 117) + '…' : first);
       const n = document.createElement('div');
       n.className = 'ob-held';
-      n.textContent = t('{n} words', { n: (c.words || countWords(holder.textContent)).toLocaleString() });
+      n.textContent = countLabel((c.words || countWords(holder.textContent)).toLocaleString());
       card.appendChild(n);
       cell.dataset.held = c.held || 'section';
     }
@@ -2251,11 +2254,11 @@ async function chapterToLoose(chId) {
   if (!(await saveHeldCard(card))) return;
   if (book.chapterTitles) delete book.chapterTitles[chId];
   if (currentChapterId === chId) currentChapterId = null;
-  await deleteChapterQuiet(chId);
+  const kept = await deleteChapterQuiet(chId);
   renderLooseCards();
   if (currentTab === 'outline') renderBoard();
   updateCounters();
-  toast(t('The chapter is on a loose card, its words with it. Drag it back between two chapters to put it in again.'), 6000);
+  if (!kept) toast(t('The chapter is on a loose card, its words with it. Drag it back between two chapters to put it in again.'), 6000);
 }
 
 function looseToChapter(looseId, index) {
@@ -2763,7 +2766,7 @@ function renderDarlings() {
   const wrap = $('#darlings-list');
   wrap.innerHTML = '';
   if (darlings.length === 0) {
-    wrap.innerHTML = `<div class="darlings-empty">${t('When a beautiful paragraph is gumming up the works, select it and drag it onto the Darlings tab below.')}<br>${t('It leaves your manuscript but it is never lost.')}</div>`;
+    wrap.innerHTML = `<div class="darlings-empty">${NO_HOVER ? t('When a beautiful paragraph is gumming up the works, select it and tap the Darlings tab below.') : t('When a beautiful paragraph is gumming up the works, select it and drag it onto the Darlings tab below.')}<br>${t('It leaves your manuscript but it is never lost.')}</div>`;
     return;
   }
   for (const d of darlings) {
@@ -2775,7 +2778,7 @@ function renderDarlings() {
     const meta = document.createElement('div');
     meta.className = 'd-meta';
     const when = fmtDate(d.date);
-    meta.innerHTML = `<span>${t('from {label} · {date} · {n} words', { label: d.chapterLabel, date: when, n: countWords(d.text) })}</span>
+    meta.innerHTML = `<span>${(byChars() ? t('from {label} · {date} · {n} characters', { label: d.chapterLabel, date: when, n: countWords(d.text) }) : t('from {label} · {date} · {n} words', { label: d.chapterLabel, date: when, n: countWords(d.text) }))}</span>
       <span><button class="d-restore">${t('Restore')}</button> <button class="d-del">${t('Delete forever')}</button></span>`;
     meta.querySelector('.d-restore').onclick = () => restoreDarling(d.id);
     meta.querySelector('.d-del').onclick = async () => {
@@ -2853,9 +2856,13 @@ async function restoreDarling(id) {
     : book.chapterOrder[book.chapterOrder.length - 1];
   if (!chId) { newChapter(); chId = book.chapterOrder[0]; }
   const body = document.querySelector(`.chapter[data-id="${chId}"] .chapter-body`);
-  const frag = d.html ? d.html : '<p>' + d.text.replace(/\n+/g, '</p><p>') + '</p>';
-  body.insertAdjacentHTML('beforeend', frag);
-  chapterHTML[chId] = captureBody(body);
+  const frag = d.html
+    ? (/<p[\s>]/i.test(d.html) ? d.html : '<p>' + d.html + '</p>')
+    : '<p>' + escHtml(d.text).replace(/\n+/g, '</p><p>') + '</p>';
+  const onlyEmpty = body.children.length === 1 && body.firstElementChild.tagName === 'P' && !body.textContent.trim();
+  if (onlyEmpty) body.innerHTML = frag;
+  else body.insertAdjacentHTML('beforeend', frag);
+  syncChapter(body, chId);
   if (!(await savedBeforeLettingGo(chId))) return;
   darlings = darlings.filter((x) => x.id !== id);
   await writeSidecar(book.id, 'darlings', darlings);

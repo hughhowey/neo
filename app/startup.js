@@ -119,6 +119,7 @@ document.addEventListener('focusin', (e) => {
   focusBeforeDialog = e.target.matches(':focus-visible') ? e.target : null;
 }, true);
 function dialogify(bd) {
+  if (bd.matches('dialog')) return; // the native dialog manages focus and modality
   const box = bd.querySelector('.modal');
   if (!box || box.getAttribute('role')) return;
   box.setAttribute('role', 'dialog');
@@ -147,6 +148,16 @@ new MutationObserver((muts) => {
   }
 }).observe(document.body, { childList: true });
 $$('.modal-backdrop').forEach(dialogify);
+
+// CSS zoom scales the footer as well as its wrapped rows. Reserve its actual
+// on-screen height so the last line and pane controls remain reachable.
+if (!IS_POCKET) {
+  const footer = $('#bottombar');
+  new ResizeObserver(() => {
+    const height = footer.getBoundingClientRect().height;
+    document.querySelector('#editor-view').style.setProperty('--editor-footer-height', height + 'px');
+  }).observe(footer);
+}
 
 // F6 walks the regions a mouse finds by hovering: the page, the chapters
 // pane, the notes pane, the bottom bar. ⇧F6 walks back; Esc returns to
@@ -194,9 +205,10 @@ const REGIONS = [
   {
     box: () => $('#nav-pane'),
     enter: () => {
-      const rows = $$('#nav-list .n-row');
-      const cur = $('#nav-list .nav-item.current .n-row');
-      openPaneFromKeyboard($('#nav-pane'), cur || rows[0] || $('#nav-add'));
+      const target = currentTab === 'notes'
+        ? $('#notes-nav .notes-item.current') || $('#notes-nav .notes-item') || $('#nav-pin')
+        : $('#nav-list .nav-item.current .n-row') || $('#nav-list .n-row') || $('#nav-add');
+      openPaneFromKeyboard($('#nav-pane'), target);
     }
   },
   {

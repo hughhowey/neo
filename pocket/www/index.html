@@ -230,7 +230,7 @@
     const more = document.getElementById('pocket-more');
     const menuWrap = document.getElementById('pocket-menu');
     const sheet = document.getElementById('pocket-menu-sheet');
-    const send = (msg) => { if (window.pocketMenu) window.pocketMenu(msg); };
+    const send = (msg) => (window.pocketMenu ? window.pocketMenu(msg) : undefined);
     const closeMenu = () => { menuWrap.hidden = true; };
     function buildMenu() {
       const lib = (typeof library !== 'undefined' && library) || {};
@@ -254,7 +254,10 @@
         tick(t('Typewriter scrolling'), st.typewriter, { type: 'typewriter' }) +
         // (the dictionary is the desktop's choice, which comes along in library.json)
         tick(t('Spellcheck'), typeof spellOn !== 'undefined' && spellOn, { type: 'spellcheck' }) +
-        (script ? '' : tick(t('Flush paragraph') + '  ⇧Enter', st.flush, { type: 'flush' })) +
+        (() => {
+          const shiftEnter = (navigator.platform && /Mac|iPhone|iPad/i.test(navigator.platform)) ? '⇧Enter' : 'Shift+Enter';
+          return script ? '' : tick(t('Flush paragraph') + '  ' + shiftEnter, st.flush, { type: 'flush' });
+        })() +
         (script || typeof featureOn !== 'function' || !featureOn('poetry') ? '' : tick(t('Poetry paragraph'), st.poetry, { type: 'poetry' })) +
         (window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform() === 'ios' ? '' :
           `<div class="pm-row"><span class="pm-label">${t('On-screen keyboard')}</span><span class="pm-seg"><button data-act="keyboard">${onOff(!(window.pocketSoftKeyboardOn && !window.pocketSoftKeyboardOn()))}</button></span></div>`) +
@@ -278,9 +281,10 @@
       if (b.dataset.act === 'keyboard') { window.pocketToggleSoftKeyboard(); buildMenu(); return; }
       if (b.dataset.msg) {
         const msg = JSON.parse(b.dataset.msg);
-        send(msg);
+        const pending = send(msg);
         if (msg.type === 'stats' || msg.type === 'help' || msg.type === 'export' || msg.type === 'options') { closeMenu(); return; }
-        setTimeout(buildMenu, 60); // reflect the new state
+        buildMenu();
+        Promise.resolve(pending).finally(buildMenu);
       }
     });
     document.addEventListener('keydown', (e) => {

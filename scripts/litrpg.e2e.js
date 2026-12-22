@@ -47,6 +47,14 @@ async function press(keyCode, char, modifiers = []) {
   await js(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))`);
 }
 const type = async (text) => { for (const c of text) await press(c === ' ' ? 'Space' : c, c); };
+// ⌘Z on a box's change is a structural undo: it writes the book to disk
+// before it puts the page back, which a slow Mac runner takes longer than
+// any fixed wait to do. Its last step puts what it took back on redoStack.
+async function undo() {
+  await js('window.__redoTop = redoStack[redoStack.length - 1]');
+  await press('z', 'z', [MOD]);
+  for (let i = 0; i < 100 && await js('redoStack[redoStack.length - 1] === window.__redoTop'); i++) await tick(50);
+}
 
 // the caret this many characters into paragraph `index` of chapter `ch`
 const caret = (index, offset, ch = 0) => js(`(() => {
@@ -77,8 +85,7 @@ test('[[ at the start of an empty line makes a box line, and the brackets go', a
 });
 
 test('undo right after brings back the [[ as typed', async () => {
-  await press('z', 'z', [MOD]);
-  await tick(150);
+  await undo();
   let ps = await paras();
   assert.equal(ps[0].cls, '');
   assert.equal(ps[0].text, '[[');
@@ -197,8 +204,7 @@ test('Backspace at the start of a box takes that line out of it', async () => {
   let ps = await paras(1);
   assert.equal(ps[2].cls, '');
   assert.equal(ps[2].text, 'ROLL: d20 = 17');
-  await press('z', 'z', [MOD]);
-  await tick(150);
+  await undo();
   ps = await paras(1);
   assert.equal(ps[2].cls, 'litrpg');
 });
@@ -241,8 +247,7 @@ test('a box copied from NEO is pasted as a box', async () => {
   assert.equal(ps[at + 1].cls, 'litrpg');
   assert.equal(ps[at + 2].cls, '', 'the line the caret was on goes on below, as prose');
   assert.ok(ps[at + 2].text.length > 0);
-  await press('z', 'z', [MOD]);
-  await tick(150);
+  await undo();
   assert.ok(!(await paras(1)).some((p) => p.text === 'SKILL  Lockpick'), 'undo takes the paste back out');
 });
 

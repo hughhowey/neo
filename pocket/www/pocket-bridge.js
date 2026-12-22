@@ -182,6 +182,29 @@
 
   const bookDir = (bookId) => p(bookId);
 
+  // Syncthing writes *.sync-conflict-* beside a file when two devices edited it
+  // offline. Said once, as the book opens (never while writing), and again only
+  // if there are more or fewer; the files themselves are left alone.
+  const conflictNotified = new Map();
+  async function checkSyncConflicts(bookId) {
+    if (!bookId) return 0;
+    let entries = [];
+    try { entries = entries.concat(await listDir(bookDir(bookId))); } catch { /* ignore */ }
+    try { entries = entries.concat(await listDir(p(bookId, 'chapters'))); } catch { /* no chapters */ }
+    const count = entries.filter((n) => /\.sync-conflict-/i.test(String(n))).length;
+    if (!count) {
+      conflictNotified.delete(bookId);
+      return 0;
+    }
+    if (conflictNotified.get(bookId) !== count) {
+      conflictNotified.set(bookId, count);
+      if (typeof toast === 'function') {
+        toast(t('{n} Syncthing conflict files in this book folder — check before deleting.', { n: count }), 6000);
+      }
+    }
+    return count;
+  }
+
   // The honest access test: reading a file another app created. An app can
   // always touch its OWN files without the big permission — which is exactly
   // how a too-gentle test lies about a half-broken setup.
@@ -375,9 +398,32 @@
       await writeText(file, html);
       return true;
     },
-    deleteChapter: async (bookId, chId) => {
-      try { await FS().deleteFile(at(p(bookId, 'chapters', chId + '.html'))); } catch { /* fine */ }
-      return true;
+    deleteChapter: async (bookId, chId, expected) => {
+      await ready;
+      const dir = p(bookId, 'chapters');
+      const name = chId + '.html';
+      const file = p(dir, name);
+      const keptName = name + '.bak-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      const kept = p(dir, keptName);
+      const from = at(file);
+      const to = at(kept);
+      await fetchCloud(file);
+      try {
+        await FS().rename({ from: from.path, to: to.path, directory: from.directory, toDirectory: to.directory });
+      } catch (err) {
+        // Only an absent file is a successful no-op. Inspect the raw listing
+        // so an undownloaded iCloud placeholder is not mistaken for absence.
+        const ls = await FS().readdir(at(dir)).catch(() => null);
+        if (ls && !(ls.files || []).some((f) => [name, '.' + name + '.icloud'].includes(f.name || f))) return true;
+        throw err;
+      }
+      try {
+        if (typeof expected === 'string' && await readText(kept) === expected) {
+          await FS().deleteFile(at(kept));
+          return true;
+        }
+      } catch { /* recovery file stays beside the chapter */ }
+      return { kept: keptName };
     },
 
     /* ---------- snapshots of a book (SNAPSHOTS in app.js) ---------- */
@@ -427,7 +473,12 @@
       await writeText(file, html);
       return kept ? { kept: kept.split('/').pop() } : true;
     },
-    readJSON: (bookId, name, fallback) => readJSONFile(p(bookId, name + '.json'), fallback),
+    readJSON: (bookId, name, fallback) => {
+      // Darlings are read as a book opens, and again on every refresh of the open one
+      const isOpen = typeof book !== 'undefined' && book && book.id === bookId;
+      if (name === 'darlings' && !isOpen) checkSyncConflicts(bookId).catch(() => {});
+      return readJSONFile(p(bookId, name + '.json'), fallback);
+    },
     writeJSON: async (bookId, name, data) => { await writeJSONFile(p(bookId, name + '.json'), data); return true; },
 
     /* ---------- API keys & painting: desktop only ---------- */
@@ -799,15 +850,42 @@
 
   // Android's back gesture / Esc lands here (see MainActivity). Returns true
   // when the page handled it, false to let Android background the app.
-  window.pocketBack = () => {
+  window.pocketBack = (fromEscape) => {
     try {
+      const pop = document.querySelector('.pop-menu');
+      if (pop) { pop.remove(); return true; }
+      const menu = document.getElementById('pocket-menu');
+      if (menu && !menu.hidden) { menu.hidden = true; return true; }
+      const search = document.getElementById('searchbar');
+      if (search && !search.hidden) {
+        if (typeof returnFromSearch === 'function') returnFromSearch();
+        else if (typeof closeSearch === 'function') closeSearch();
+        return true;
+      }
       const nav = document.getElementById('nav-pane');
-      if (nav && nav.classList.contains('open')) { nav.classList.remove('open'); return true; }
+      if (nav && nav.classList.contains('open') && nav.dataset.pinned !== '1') { nav.classList.remove('open'); return true; }
       const side = document.getElementById('side-pane');
-      if (side && side.classList.contains('open')) { side.classList.remove('open'); return true; }
+      if (side && side.classList.contains('open') && side.dataset.pinned !== '1') { side.classList.remove('open'); return true; }
       const modal = document.querySelector('.modal-backdrop:not([hidden])');
       if (modal) { modal.hidden = true; return true; }
       const editor = document.getElementById('editor-view');
+      if (editor && !editor.hidden && typeof vimEnabled !== 'undefined' && vimEnabled) {
+        const ae = document.activeElement;
+        const inEd = !!(ae && ae.closest && ae.closest('.chapter-body, #aux-editor'));
+        if (inEd) {
+          if (typeof vimNav !== 'undefined' && !vimNav && typeof vimSetNav === 'function') { vimSetNav(true); return true; }
+          if (fromEscape) {
+            if (typeof vimVisual !== 'undefined' && vimVisual) {
+              const sel = window.getSelection();
+              if (sel && sel.rangeCount) sel.collapseToEnd();
+              vimVisual = false;
+            }
+            if (typeof vimCount !== 'undefined') vimCount = '';
+            if (typeof vimPending !== 'undefined') vimPending = '';
+            return true;
+          }
+        }
+      }
       if (editor && !editor.hidden && typeof backToShelf === 'function') { backToShelf(); return true; }
     } catch (err) { console.error(err); }
     return false;

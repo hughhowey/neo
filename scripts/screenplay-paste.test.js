@@ -36,7 +36,7 @@ function setup() {
       },
       execCommand: (_cmd, _ui, html) => { inserted.push(html); }
     },
-    stripJunkSpans() {}, syncChapter() {}, spSchedule() {}
+    quietJunkSpans() {}, syncChapter() {}, spSchedule() {}
   });
   vm.runInContext(between('const SP_TYPES', '\n') + '\n' + between('function spType(', 'function spSetClass('), context);
   vm.runInContext(between('const escHtml', '\n') + '\n' + between('function runHtml(', '// A no-break space'), context);

@@ -5,6 +5,15 @@
 /*  capitals, quotes and dashes                                        */
 /* ================================================================== */
 
+// A break is a line of stars and nothing else. A selection that reaches into
+// the *** and is typed or pasted over leaves the writer's words in the break's
+// own paragraph: those are prose, whatever the paragraph is still called. Every
+// export printed * * * in their place, and the paragraph was gone from the
+// book with nothing on the page to show it (#595).
+function isSceneBreak(p) {
+  return p.classList.contains('scene-break') && /^[\s*]*$/.test(p.textContent);
+}
+
 // Backspace just below a *** (or Delete just above one) removes the break
 // itself — prose never merges into the break's styled paragraph. With the
 // caret on the *** line itself, either key removes the whole break too: a
@@ -63,6 +72,10 @@ function captureBody(body) {
   // (and a script's page breaks, (CONT'D) and suggestions)
   return dropJunkSpans(body.innerHTML).replace(/<(b|i|em|strong|u|s|strike|sub|sup)\s+style="[^"]*"/g, '<$1').replace(/<p\b[^>]*>/g, (tag) => tag.replace(/ data-(?:attr|speech|first|walk|fnopen)=""/g, '')
     .replace(/ data-(?:pg|fill|contd|ghost|ghost-empty|sp-paste|scene-note)(?:="[^"]*")?/g, ''));
+}
+// …and paragraphs on their way to a chapter of their own, the same
+function captureParas(ps) {
+  return captureBody({ innerHTML: ps.map((p) => p.outerHTML).join('') });
 }
 
 // The engine's style spans (stripJunkSpans), left out of what's saved. A
@@ -305,7 +318,9 @@ document.addEventListener('selectionchange', () => {
 
 function syncChapter(body, chId) {
   markDialogueOpening(body);
+  const own = typedNow[chId] === chapterHTML[chId];
   chapterHTML[chId] = captureBody(body);
+  if (own) typedNow[chId] = chapterHTML[chId]; // the page's own change, not another device's
   wordCache[chId] = null;
   scheduleChapterSave(chId);
   updateCounters();
@@ -698,6 +713,25 @@ function capPendingResolve(body) {
   }
   selectChars(p.block, caret, caret);
 }
+// A run of three periods with whitespace between them (". . .", as typed) is
+// an ellipsis, so the full stop that closes it ends no sentence. NEO leaves
+// the dots as typed; only "..." becomes the single character.
+function endsWithSpacedEllipsis(text) {
+  return /\.(?:\s+\.){2,}\s*["'“‘„«(\[]?\s*$/.test(text);
+}
+
+// Does the text before the caret end where a sentence starts? At the
+// paragraph's opening, past quotes, brackets and dashes, or after a full stop
+// that closes neither an ellipsis nor a common abbreviation. capitalSlips
+// uses this rule too.
+function sentenceStarts(before) {
+  if (/^[\s"'“‘„«»(\[¿¡—–-]*$/.test(before)) return true;
+  if (endsWithSpacedEllipsis(before)) return false;
+  if (!/(?<!\.)\.\s+["'“‘„«(\[]?$/.test(before)) return false;
+  const word = (before.replace(/\.\s+["'“‘„«(\[]?$/, '.').match(/([\p{L}.]+)\.$/u) || [])[1] || '';
+  return !CAPS_ABBREV.has(word.toLowerCase()) && !/^\p{L}$/u.test(word);
+}
+
 function autoCapKey(e, body) {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.keyCode === 229) return;
   if (pressHoldOn) {
@@ -718,12 +752,7 @@ function autoCapKey(e, body) {
   const lang = writingLanguage();
   // a lowercase letter where a sentence starts
   if (e.key !== e.key.toLocaleUpperCase(lang) && /\p{L}/u.test(e.key)) {
-    let starts = /^[\s"'“‘„«»(\[¿¡—–-]*$/.test(before);
-    if (!starts && /(?<!\.)\.\s+["'“‘„«(\[]?$/.test(before)) {
-      const word = (before.replace(/\.\s+["'“‘„«(\[]?$/, '.').match(/([\p{L}.]+)\.$/u) || [])[1] || '';
-      starts = !CAPS_ABBREV.has(word.toLowerCase()) && !/^\p{L}$/u.test(word);
-    }
-    if (!starts) return;
+    if (!sentenceStarts(before)) return;
     if (pressHoldOn) { capPending = { block, at: before.length }; return; }
     e.preventDefault();
     const to = e.key.toLocaleUpperCase(lang);
@@ -814,10 +843,30 @@ function smartKeys(e, body) {
   if (e.key === '"' || e.key === "'") {
     e.preventDefault();
     const double = e.key === '"';
-    const ch = typedQuote(e.key, prevChars(8), double ? bookQuotes(body) : null, double ? null : singleQuotes(body),
+    const ch = typedQuote(e.key, textBeforeCaret(range, 8), double ? bookQuotes(body) : null, double ? null : singleQuotes(body),
       (q, straight) => quoteIsOpen(range, q, straight));
     document.execCommand('insertText', false, ch);
   }
+}
+
+// The last n characters before the caret in its paragraph, across any
+// bold, italic or other inline element. The caret's own text node isn't
+// enough: just after </i> it sits at the start of a new one (or between
+// elements), and a quote typed there saw nothing before it, so it opened
+// where it should close: “<i>Really</i>“ and <i>Titanic</i>‘s. A line
+// break inside the paragraph counts as the start of a line.
+function textBeforeCaret(range, n) {
+  if (!range.collapsed) return '';
+  const start = range.startContainer;
+  const el = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
+  const block = el && el.closest ? el.closest('p, div, li, h1, h2, h3, h4, h5, h6, blockquote') : null;
+  if (!block) return '';
+  const pre = document.createRange();
+  pre.selectNodeContents(block);
+  try { pre.setEnd(start, range.startOffset); } catch { return ''; }
+  const frag = pre.cloneContents();
+  for (const br of frag.querySelectorAll('br')) br.replaceWith('\n');
+  return frag.textContent.slice(-n);
 }
 
 // Is a quotation open at the caret, in the paragraph so far?
@@ -852,12 +901,20 @@ function quoteOpenIn(text, q, straight = '') {
   return depth > 0 || straights % 2 === 1;
 }
 
-// What a typed " or ' becomes. before: the text just before the caret (in
-// its text node); q: the double marks, sq: the single ones (null where '
-// is only an apostrophe); isOpen(marks, straight): is a quotation in those
+// What a typed " or ' becomes. before: the text just before the caret in
+// its paragraph (textBeforeCaret); q: the double marks, sq: the single ones
+// (null where ' is only an apostrophe); isOpen(marks, straight): is a quotation in those
 // marks open in the paragraph so far (quoteIsOpen).
 function typedQuote(key, before, q, sq, isOpen) {
   const last = before.slice(-1);
+  // Japanese sets 「…」 straight after a letter, with no space to tell an
+  // opening mark from a closing one: the quotation still open decides.
+  // ' between Latin letters stays an apostrophe (don’t).
+  const marks = key === '"' ? q : sq;
+  if (marks && marks.byCount) {
+    if (key === "'" && /\p{Script=Latin}/u.test(last)) return '’';
+    return isOpen(marks, key === '"' ? '"' : '') ? marks.close : marks.open;
+  }
   let opening = quoteOpensAfter(before);
   // after a dash, a quote usually closes speech that was cut off ("I was
   // just—"); it opens one only when no quotation is open in the paragraph
@@ -927,13 +984,16 @@ const QUOTE_STYLES = {
   hu: { open: '„', close: '”' },
   sv: { open: '”', close: '”' },
   da: { open: '»', close: '«' },                          // »…« (or „…“, kept by bookQuotes)
-  ko: { open: '“', close: '”', singles: true }            // ‘…’ inside, as in English
+  nb: { open: '«', close: '»' }, nn: { open: '«', close: '»' }, no: { open: '«', close: '»' }, // Norwegian
+  ko: { open: '“', close: '”', singles: true },           // ‘…’ inside, as in English
+  ja: { open: '「', close: '」', byCount: true, inner: { open: '『', close: '』', byCount: true } } // 『…』 inside
 };
 // The single quotation marks, where ' types them: English and Dutch ‘…’;
-// German ‚…‘, or ›…‹ in a book set in »…«, or ‹…› in Swiss «…» (#286).
-// Elsewhere ' is an apostrophe only.
+// German ‚…‘, or ›…‹ in a book set in »…«, or ‹…› in Swiss «…» (#286);
+// Japanese 『…』. Elsewhere ' is an apostrophe only.
 function singleQuotes(el) {
   const q = quoteStyle();
+  if (q.inner) return q.inner;
   if (q.singles) return { open: '‘', close: '’' };
   if (!writingLanguage().toLowerCase().startsWith('de')) return null;
   const d = bookQuotes(el).open.trim();
@@ -1042,6 +1102,9 @@ function frenchTypography() {
 // ⌥⌘→ / ⌥⌘← (Ctrl+Alt on Windows and Linux): the next or previous tab,
 // Manuscript → Notes → Outline → Darlings, round again. Caught here, like the
 // chapter keys, so no menu accelerator flashes the menu or takes AltGr input.
+// Off the Mac, Ctrl+Shift+Page Down / Page Up do the same, beside the chapter
+// keys' Ctrl+Page Down / Up: Cinnamon and GNOME keep Ctrl+Alt+←→ for
+// switching workspaces, so NEO never hears them there (#519).
 function goToTab(name) {
   if (!book || $('#editor-view').hidden || name === currentTab) return;
   if (document.querySelector('.modal-backdrop:not([hidden])')) return;
@@ -1049,13 +1112,16 @@ function goToTab(name) {
 }
 const TAB_ORDER = ['manuscript', 'notes', 'outline', 'darlings'];
 window.addEventListener('keydown', (e) => {
-  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const arrows = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+  const pages = e.key === 'PageDown' || e.key === 'PageUp';
+  if (!arrows && !pages) return;
   const cmd = IS_POCKET ? (e.metaKey !== e.ctrlKey) : (IS_MAC ? e.metaKey : e.ctrlKey);
-  if (!cmd || !e.altKey || e.shiftKey || e.isComposing) return;
+  if (arrows && (!cmd || !e.altKey || e.shiftKey || e.isComposing)) return;
+  if (pages && ((IS_MAC && !IS_POCKET) || !e.ctrlKey || !e.shiftKey || e.metaKey || e.altKey || e.isComposing)) return;
   if ($('#editor-view').hidden || document.querySelector('.modal-backdrop:not([hidden])')) return;
   e.preventDefault();
   e.stopPropagation();
-  const step = e.key === 'ArrowRight' ? 1 : TAB_ORDER.length - 1;
+  const step = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1 : TAB_ORDER.length - 1;
   goToTab(TAB_ORDER[(TAB_ORDER.indexOf(currentTab) + step) % TAB_ORDER.length]);
 }, true);
 
