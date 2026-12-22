@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('neo', {
   readChapter: (bookId, chId) => ipcRenderer.invoke('chapter:read', bookId, chId),
   chapterStamps: (bookId) => ipcRenderer.invoke('chapter:stamps', bookId),
   writeChapter: (bookId, chId, html, expected) => ipcRenderer.invoke('chapter:write', bookId, chId, html, expected),
+  // this computer's own copy of each chapter's last version (#526)
+  lastWords: (bookId) => ipcRenderer.invoke('lastwords:read', bookId),
+  keepLastWords: (bookId, chId, html) => ipcRenderer.invoke('lastwords:keep', bookId, chId, html),
   deleteChapter: (bookId, chId, expected) => ipcRenderer.invoke('chapter:delete', bookId, chId, expected),
 
   readAux: (bookId, name) => ipcRenderer.invoke('aux:read', bookId, name),

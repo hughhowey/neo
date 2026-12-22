@@ -1278,8 +1278,55 @@ ipcMain.handle('chapter:write', (_e, bookId, chapterId, html, expected) => {
     if (cur !== null && chapterDiverged(cur, expected, html)) return { conflict: cur };
   }
   writeFileDurable(file, html);
+  keepLastWords(bookId, chapterId, html);
   return true;
 });
+// The last words (#526): the newest version of each chapter this computer has
+// had, kept in NEO's own app folder, where no sync tool reaches. A sync can
+// put this morning's copy of a chapter back over tonight's. With the book open
+// NEO sees it happen; with the book closed nothing was left to tell the two
+// apart, and the day's writing was gone without a word. When a book opens, the
+// window compares (rescueLastWords in app/saving.js). A copy that can't be
+// written never holds up a save, and one is never read back as the chapter.
+function lastWordsDir(bookId) {
+  // (two libraries can hold a book by the same name: a copy, a trial)
+  const lib = require('node:crypto').createHash('sha1').update(path.resolve(LIBRARY_DIR)).digest('hex').slice(0, 12);
+  return path.join(app.getPath('userData'), 'last-words', lib, libName(bookId));
+}
+function keepLastWords(bookId, chapterId, html) {
+  try {
+    const dir = lastWordsDir(bookId);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, libName(chapterId) + '.html');
+    // written beside and swapped in, but not pushed to the disk: the library's own write is
+    fs.writeFileSync(file + '.tmp', html);
+    fs.renameSync(file + '.tmp', file);
+  } catch (err) { logError('last words', err); }
+}
+function dropLastWords(bookId, chapterId) {
+  try { fs.rmSync(chapterId ? path.join(lastWordsDir(bookId), libName(chapterId) + '.html') : lastWordsDir(bookId), { recursive: true, force: true }); } catch { /* only a copy */ }
+}
+// {chapterId: {html, older}} — older: the file in the library was last changed
+// before this copy was made, so it isn't a newer edit from somewhere else
+ipcMain.handle('lastwords:read', (_e, bookId) => {
+  const out = {};
+  let names = [];
+  try { names = fs.readdirSync(lastWordsDir(bookId)).filter((f) => f.endsWith('.html')); } catch { return out; }
+  for (const f of names) {
+    try {
+      const copy = path.join(lastWordsDir(bookId), f);
+      let theirs = null;
+      try { theirs = fs.statSync(path.join(bookDir(bookId), 'chapters', f)); } catch { /* the chapter is gone */ }
+      out[f.slice(0, -5)] = { html: fs.readFileSync(copy, 'utf8'), older: !!theirs && theirs.mtimeMs < fs.statSync(copy).mtimeMs - 2000 };
+    } catch { /* unreadable: nothing to compare */ }
+  }
+  return out;
+});
+ipcMain.handle('lastwords:keep', (_e, bookId, chapterId, html) => {
+  if (typeof html === 'string') keepLastWords(bookId, chapterId, html); else dropLastWords(bookId, chapterId);
+  return true;
+});
+
 // shared with Pocket's bridge (same rule): the disk copy is not exactly what
 // this device last knew (`expected`) and is not already the new text (a
 // retry or an identical write), and it holds words. Any other revision,
@@ -1295,6 +1342,7 @@ ipcMain.handle('chapter:delete', (_e, bookId, chapterId, expected) => {
   const file = path.join(bookDir(bookId), 'chapters', libName(chapterId) + '.html');
   if (isCloudOnly(file)) { requestDownload([file]); throw cloudError(file); }
   const kept = file + '.bak-' + require('node:crypto').randomUUID();
+  dropLastWords(bookId, chapterId); // the writer let it go, on purpose
   // Move the exact file out of the manuscript before inspecting it. A sync
   // client can replace the source between a read and an unlink.
   try { renameIntoPlace(file, kept); } catch (err) {
@@ -1447,6 +1495,7 @@ ipcMain.handle('book:delete', async (_e, bookId, title) => {
     const { shell } = require('electron');
     try {
       await shell.trashItem(bookDir(bookId));
+      dropLastWords(bookId);
       return true;
     } catch (err) {
       // Some filesystems have no Trash (network mounts, odd drives).

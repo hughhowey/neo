@@ -35,6 +35,8 @@ async function openBook(bookId) {
     }
     return;
   }
+  // (this computer's own copies, before anything typed here replaces them)
+  const lastWords = window.neo.lastWords ? await window.neo.lastWords(bookId).catch(() => null) : null;
   if (gen !== openGeneration) return;
   tabPlaces = {}; // a fresh book starts with fresh places
   book = meta;
@@ -76,6 +78,7 @@ async function openBook(bookId) {
   migrateDarlingAnchors(); // sweep legacy invisible markers out of the prose
   reconcileMarks();        // re-adopt any note marks orphaned by cut/paste
   updateCounters();
+  if (lastWords) rescueLastWords(bookId, html, lastWords);
 
   // Plotters land in the outline for a brand-new book
   const isNew = book.chapterOrder.length === 0;

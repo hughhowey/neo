@@ -281,6 +281,82 @@ test('a failed recovery metadata save leaves the original intact and can be retr
   assert.match(await page(), /From the other device during a failed save/);
 });
 
+// ---- the same with the book closed: nothing on the page to compare with, so
+// NEO goes by this computer's own copy of what it last had (last words) ----
+const chapterFile = (id) => path.join(dir, 'chapters', id + '.html');
+const anHourAgo = (file) => { const t = new Date(Date.now() - 3600e3); fs.utimesSync(file, t, t); };
+const reopen = async (whileClosed) => {
+  const id = await js('book.id');
+  await saved();
+  await js('backToShelf()');
+  await tick(400);
+  whileClosed();
+  await js(`openBook(${JSON.stringify(id)})`);
+  await tick(900);
+};
+const darlingTexts = () => js('darlings.map((d) => d.text)');
+
+test('an older copy of a chapter put back while the book was closed: the newer words go to Darlings (#526)', async () => {
+  const id = await addChapterHere('The morning copy of this chapter.');
+  const before = fs.readFileSync(chapterFile(id), 'utf8');
+  await caretIn((await order()).indexOf(id));
+  await typeKeys(' And everything written tonight.');
+  await reopen(() => { fs.writeFileSync(chapterFile(id), before); anHourAgo(chapterFile(id)); });
+  assert.doesNotMatch(await page(), /written tonight/, 'the page shows what the library holds');
+  assert.match((await darlingTexts())[0], /And everything written tonight/);
+  // said once: the next time it opens there's nothing to add
+  const n = (await darlingTexts()).length;
+  await reopen(() => {});
+  assert.equal((await darlingTexts()).length, n);
+});
+
+test('a newer version from the other device while the book was closed is simply the chapter', async () => {
+  const id = await addChapterHere('A line to be rewritten elsewhere.');
+  await saved();
+  const n = (await darlingTexts()).length;
+  await reopen(() => theirChapter(id, 'A line rewritten on the iPad.'));
+  assert.match(await page(), /rewritten on the iPad/);
+  assert.equal((await darlingTexts()).length, n);
+});
+
+test('an older book.json that has never heard of a chapter: its words go to Darlings', async () => {
+  const older = (await saved(), readMeta());
+  const id = await addChapterHere('A chapter the old list never knew.');
+  await reopen(() => { fs.writeFileSync(path.join(dir, 'book.json'), JSON.stringify(older)); });
+  assert.ok(!(await order()).includes(id));
+  assert.match((await darlingTexts())[0], /A chapter the old list never knew/);
+});
+
+test('what counts as lost: a passage, not a trim; and never words the book still has', async () => {
+  const r = await js(`(() => {
+    const p = (...t) => t.map((x) => '<p>' + x + '</p>').join('');
+    const long = 'word '.repeat(80).trim() + ' end.';
+    const novel = Array.from({ length: 300 }, (_, i) => 'The rain came down on the harbor and the lights went out ' + i + '.');
+    return {
+      trim: lostWords({ a: p('One.') }, { a: { html: p('One.', 'Two.') } }),
+      passage: lostWords({ a: p('One.') }, { a: { html: p('One.', long) } }),
+      older: lostWords({ a: p('One.') }, { a: { html: p('One.', 'Two.'), older: true } }),
+      // common words, all of them elsewhere in the book, in other sentences
+      novel: lostWords({ a: p('One.'), b: p(...novel) }, { a: { html: p('One.', 'The lights came down and the rain went out.'), older: true } }),
+      split: lostWords({ a: p('One.'), b: p(long) }, { a: { html: p('One.', long), older: true } }),
+      kept: lostWords({ a: p('One.') }, { a: { html: p('One.', long), older: true } }, { elsewhere: [p(long)] }),
+      coming: lostWords({ a: '' }, { a: { html: p('One.'), older: true } }),
+      removed: lostWords({}, { a: { html: p('One.') } }, { removed: ['a'] })
+    };
+  })()`);
+  assert.deepEqual(r, { trim: [], passage: ['a'], older: ['a'], novel: ['a'], split: [], kept: [], coming: [], removed: [] });
+});
+
+test('a chapter deleted here leaves no copy behind to come back', async () => {
+  const id = await addChapterHere('Deleted on purpose.');
+  await saved();
+  await js(`deleteChapterToDarlings(${JSON.stringify(id)})`);
+  await tick(500);
+  const n = (await darlingTexts()).length;
+  await reopen(() => {});
+  assert.equal((await darlingTexts()).length, n);
+});
+
 async function main() {
   await app.whenReady();
   let failed = 0;

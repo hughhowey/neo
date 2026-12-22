@@ -1245,6 +1245,66 @@ function wordsBeyond(a, b) {
   return false;
 }
 
+// A book opened after a sync put an older copy of a chapter back while it was
+// closed (#526): `had` is the version of each chapter this computer last had
+// (last words, main.js), `html` what the library holds now. The page keeps
+// what the library has; the words it has lost go to Darlings, as they do when
+// the same thing happens with the book open. The sure sign is the library's
+// file being older than this computer's copy. A newer file that only lost
+// words is most likely a cut made on the other device, so there a few words
+// trimmed are let go, and a passage gone is kept.
+// → the chapters whose words are to be kept
+const LOST_PASSAGE = 50; // words
+const chapterParas = (html) => String(html || '').split(/<\/p>/i).map((p) => p.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()).filter((p) => /[\p{L}\p{N}]/u.test(p));
+function lostWords(html, had, { removed = [], elsewhere = [] } = {}) {
+  // a paragraph the book still has somewhere (a chapter split or joined on
+  // the other device, a passage already in Darlings) is not lost
+  const here = new Set([...Object.values(html), ...elsewhere].flatMap(chapterParas));
+  const count = (list) => list.reduce((n, p) => n + p.split(' ').length, 0);
+  return Object.keys(had).filter((chId) => {
+    const was = had[chId];
+    const now = html[chId];
+    if (now === was.html || !chapterParas(was.html).some((p) => !here.has(p))) return false;
+    // not in the book any more: taken out on purpose (book.json says so), or
+    // an older book.json came back, from before the chapter was written
+    if (now === undefined) return !removed.includes(chId);
+    if (now === '') return false; // a file still on its way, not a chapter emptied
+    if (was.older) return wordsBeyond(was.html, now);
+    return onlyDrops(was.html, now) && count(chapterParas(was.html)) - count(chapterParas(now)) >= LOST_PASSAGE;
+  });
+}
+async function rescueLastWords(bookId, html, had) {
+  const lost = lostWords(html, had, { removed: book.removedChapters, elsewhere: darlings.map((d) => d.html || escHtml(d.text || '').replace(/\n+/g, '</p>')) });
+  const cards = lost.map((chId, i) => {
+    const holder = document.createElement('div');
+    holder.innerHTML = had[chId].html;
+    const at = book.chapterOrder.indexOf(chId);
+    return {
+      id: 'd-' + Date.now().toString(36) + '-' + i,
+      html: had[chId].html,
+      text: [...holder.children].map((p) => p.textContent).join('\n\n').slice(0, 2000),
+      chapterId: chId,
+      chapterLabel: at >= 0 ? chapterName(chId) : t('Manuscript'),
+      date: new Date().toISOString()
+    };
+  });
+  try {
+    if (cards.length) {
+      darlings.unshift(...cards);
+      await writeSidecar(bookId, 'darlings', darlings);
+      if (currentTab === 'darlings') renderDarlings();
+      toast(t('This book changed while NEO was closed. The words it no longer has are in Darlings.'), 9000);
+      window.neo.logError('last words: older copies of ' + cards.map((c) => c.chapterId).join(', ') + ' in ' + bookId + '; the newer words went to Darlings');
+    }
+  } catch { return; } // not safe in Darlings yet: this computer's copies stay for the next time
+  // what the library holds is now what this computer last had (a chapter
+  // written to since then has its newer copy already)
+  for (const chId of Object.keys(html)) {
+    if (html[chId] && (!had[chId] || had[chId].html !== html[chId]) && savedHTML[chId] === html[chId]) window.neo.keepLastWords(bookId, chId, html[chId]).catch(() => {});
+  }
+  for (const chId of Object.keys(had)) if (html[chId] === undefined) window.neo.keepLastWords(bookId, chId, null).catch(() => {});
+}
+
 let refreshing = false;
 async function refreshFromDisk() {
   if (refreshing || shelfExport) return;
