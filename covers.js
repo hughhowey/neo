@@ -468,15 +468,15 @@ const NeoCovers = (() => {
     probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;pointer-events:none';
     probe.innerHTML = '<div class="b-text"><div class="b-title"><span class="b-line"></span></div></div>';
     const span = probe.querySelector('.b-line');
-    span.style.cssText = `font: ${t.weight} 20px "${t.family}", sans-serif; letter-spacing: 0`;
+    span.style.cssText = `font: ${t.weight} 100px "${t.family}", sans-serif; letter-spacing: 0`;
     span.textContent = text;
     document.body.appendChild(probe);
     const dom = span.getBoundingClientRect().width;
     probe.remove();
-    const canvas = widthAt100(text, t.family, t.weight, false) / 5;
+    const canvas = widthAt100(text, t.family, t.weight, false);
     const k = dom && canvas ? dom / canvas : 1;
     // small differences are rounding; only an enlarged page needs answering
-    textScale = k > 1.02 ? k : 1;
+    textScale = k > 1.05 ? k : 1;
     document.documentElement.style.setProperty('--cover-text-scale', String(textScale));
     return textScale;
   }
