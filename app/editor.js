@@ -20,8 +20,23 @@ async function openBook(bookId) {
     html[chId] = await window.neo.readChapter(bookId, chId);
     if (gen !== openGeneration) return;
   }
-  const sideStickies = await window.neo.readJSON(bookId, 'stickies', []);
-  const sideDarlings = await window.neo.readJSON(bookId, 'darlings', []);
+  // stickies and Darlings still in iCloud after the wait: the book stays on
+  // the shelf, and the writer is told why, not just that something hiccuped
+  let sideStickies, sideDarlings;
+  try {
+    sideStickies = await window.neo.readJSON(bookId, 'stickies', []);
+    sideDarlings = await window.neo.readJSON(bookId, 'darlings', []);
+  } catch (err) {
+    window.neo.logError('open book: ' + (err && err.message || err));
+    if (gen === openGeneration) {
+      toast(/Still in iCloud/.test(String(err && err.message))
+        ? t('This book is still coming down from iCloud. Try again in a moment.')
+        : t('This book couldn’t be opened. The details were logged.'), 6000);
+    }
+    return;
+  }
+  // (this computer's own copies, before anything typed here replaces them)
+  const lastWords = window.neo.lastWords ? await window.neo.lastWords(bookId).catch(() => null) : null;
   if (gen !== openGeneration) return;
   tabPlaces = {}; // a fresh book starts with fresh places
   book = meta;
@@ -30,7 +45,7 @@ async function openBook(bookId) {
   forgetSpelling();
   sideCardsKey = '';
   currentChapterId = null; // never carry a chapter reference across books
-  undoStack = []; redoStack = [];
+  undoStack = []; redoStack = []; heldPastes = [];
   chapterHTML = html;
   savedHTML = { ...html };
   for (const chId of Object.keys(html)) knowDisk(bookId, chId, html[chId]);
@@ -57,11 +72,16 @@ async function openBook(bookId) {
   spEditorMode(); // a script, or a book
 
   renderChapters();
+  restoreNavScroll(); // the Chapters pane where it was left in this book (#587)
   wordsFromDisk(); // what the book holds is not today's writing (#345)
+  // a count kept in the other unit (Options → Count, changed while the book
+  // was closed) isn't a story that just grew long enough to paint
+  if (book.wordCount !== bookWordCount()) { book.wordCount = bookWordCount(); scheduleMetaSave(); }
   renderStickies();
   migrateDarlingAnchors(); // sweep legacy invisible markers out of the prose
   reconcileMarks();        // re-adopt any note marks orphaned by cut/paste
   updateCounters();
+  if (lastWords) rescueLastWords(bookId, html, lastWords);
 
   // Plotters land in the outline for a brand-new book
   const isNew = book.chapterOrder.length === 0;
@@ -268,7 +288,7 @@ async function deleteChapterToDarlings(chId, quiet = false) {
   const noted = isStory(chId) && await notesPageToDarlings(chId, kind === 'chapter' ? t('deleted Chapter {n}', { n: chapterNumber(chId) }) : name);
   if (noted) await writeSidecar(book.id, 'darlings', darlings);
   if (currentChapterId === chId) currentChapterId = null;
-  await deleteChapterQuiet(chId);
+  if (await deleteChapterQuiet(chId)) return true;
   if (text && !quiet) {
     toast(kind === 'chapter'
       ? t('Chapter removed — its words are in Darlings, or {key} to undo', { key: KZ })

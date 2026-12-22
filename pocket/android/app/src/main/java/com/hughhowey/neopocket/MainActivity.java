@@ -8,7 +8,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.View;
 
 import androidx.activity.OnBackPressedCallback;
@@ -25,6 +27,7 @@ public class MainActivity extends BridgeActivity {
     // access", which lives on a buried Settings page most people never find.
     // So on first launch without it, take the writer straight to that page.
     private boolean askedForFilesAccess = false;
+    private long lastEscapeAt = 0;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -84,6 +87,16 @@ public class MainActivity extends BridgeActivity {
         bars.hide(WindowInsetsCompat.Type.systemBars());
     }
 
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) {
+            lastEscapeAt = SystemClock.uptimeMillis();
+        } else if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            lastEscapeAt = 0;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
     // Android's back gesture (and Esc on a hardware keyboard, which Android
     // treats as Back) asks the page first: in a book it returns to the shelf;
     // on the shelf it lets Android send the app to the background as usual.
@@ -91,8 +104,10 @@ public class MainActivity extends BridgeActivity {
         OnBackPressedCallback callback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                final boolean esc = (SystemClock.uptimeMillis() - lastEscapeAt) < 500;
+                lastEscapeAt = 0;
                 getBridge().getWebView().evaluateJavascript(
-                    "(window.pocketBack ? window.pocketBack() : false)",
+                    "(window.pocketBack ? window.pocketBack(" + esc + ") : false)",
                     handled -> {
                         if (!"true".equals(handled)) {
                             setEnabled(false);

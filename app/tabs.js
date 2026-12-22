@@ -5,7 +5,10 @@
 /* ================================================================== */
 
 $$('.tab').forEach((tab) => {
-  tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  tab.addEventListener('click', () => {
+    if (tab.dataset.tab === 'darlings' && darlingFromTap()) return;
+    switchTab(tab.dataset.tab);
+  });
   tab.addEventListener('dblclick', async () => {
     const kind = tab.dataset.tab;
     if (kind !== 'notes' && kind !== 'outline') return;
@@ -37,12 +40,103 @@ document.addEventListener('dragstart', (e) => {
 });
 document.addEventListener('dragend', () => { $('#bottombar').classList.remove('attn'); draggedRange = null; });
 
+// On a Mac, a press inside the selection becomes a drag only when it's held
+// still for a moment first; moved at once, as most hands do, the engine
+// started a new selection instead, and the words never left (#177, #325,
+// #596). That new selection is turned down, and NEO carries the words itself:
+// let go on the Darlings tab, they're sent there, as a drop would send them;
+// let go anywhere else, nothing changes and they stay selected. A press held
+// first is the engine's own drag, as before.
+let pressed = null; // a press inside the selection: the words selected
+let carrying = false;
+if (IS_MAC && !IS_POCKET) {
+  const overDarlings = (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    return !!(el && el.closest('.tab.darlings'));
+  };
+  const letGo = () => {
+    pressed = null;
+    if (!carrying) return;
+    carrying = false;
+    document.body.classList.remove('carrying');
+    $('#bottombar').classList.remove('attn');
+    darlingsTab.classList.remove('drag-over');
+  };
+  document.addEventListener('mousedown', (e) => {
+    letGo();
+    // (a second click selects the word, a third the paragraph)
+    if (e.button || e.detail > 1 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || currentTab !== 'manuscript') return;
+    const sel = window.getSelection();
+    if (!sel.rangeCount || sel.isCollapsed || !sel.toString().trim()) return;
+    const range = sel.getRangeAt(0);
+    const home = range.commonAncestorContainer;
+    if (!(home.nodeType === Node.TEXT_NODE ? home.parentElement : home).closest('.chapter-body')) return;
+    if (![...range.getClientRects()].some((r) => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom)) return;
+    pressed = range.cloneRange();
+  }, true);
+  document.addEventListener('selectstart', (e) => {
+    if (!pressed) return;
+    e.preventDefault();
+    carrying = true;
+    document.body.classList.add('carrying');
+    $('#bottombar').classList.add('attn');
+  }, true);
+  document.addEventListener('dragstart', letGo, true); // the engine's own drag after all
+  document.addEventListener('mousemove', (e) => {
+    if (!carrying) return;
+    if (!(e.buttons & 1)) { letGo(); return; }
+    darlingsTab.classList.toggle('drag-over', overDarlings(e));
+  }, true);
+  document.addEventListener('mouseup', (e) => {
+    const range = pressed;
+    const send = carrying && overDarlings(e);
+    letGo();
+    if (!send) return;
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    const holder = document.createElement('div');
+    holder.appendChild(range.cloneContents());
+    moveSelectionToDarlings(holder.innerHTML, range.toString());
+  }, true);
+}
+
 darlingsTab.addEventListener('dragover', (e) => {
   e.preventDefault();
   e.dataTransfer.dropEffect = 'copy';
   darlingsTab.classList.add('drag-over');
 });
 darlingsTab.addEventListener('dragleave', () => darlingsTab.classList.remove('drag-over'));
+
+// A touch screen can't drag a selection (on Android the drag scrolls the
+// page, #524). There, with a passage selected in the manuscript, a tap on
+// Darlings sends it, as a drop would; with nothing selected the tap opens the
+// tab, as always. The selection is kept as the finger lands: by the click,
+// the tap may have cleared it.
+let tapRange = null;
+darlingsTab.addEventListener('pointerdown', () => {
+  tapRange = null;
+  if (!NO_HOVER || currentTab !== 'manuscript') return;
+  const sel = window.getSelection();
+  if (!sel.rangeCount || sel.isCollapsed || !sel.toString().trim()) return;
+  const range = sel.getRangeAt(0);
+  const at = (node) => (node.nodeType === Node.TEXT_NODE ? node.parentElement : node);
+  const body = at(range.startContainer)?.closest?.('.chapter-body');
+  if (!body || at(range.endContainer)?.closest?.('.chapter-body') !== body) return;
+  tapRange = range.cloneRange();
+});
+function darlingFromTap() {
+  const range = tapRange;
+  tapRange = null;
+  if (!range || currentTab !== 'manuscript') return false;
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  const holder = document.createElement('div');
+  holder.appendChild(range.cloneContents());
+  moveSelectionToDarlings(holder.innerHTML, range.toString());
+  return true;
+}
 darlingsTab.addEventListener('drop', async (e) => {
   e.preventDefault();
   darlingsTab.classList.remove('drag-over');

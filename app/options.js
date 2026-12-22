@@ -82,8 +82,12 @@ async function openOptions() {
   if (optionsOpen) { optionsOpen.querySelector('.opt-panel').focus(); return; }
   const langs = window.neo.uiLanguages ? await window.neo.uiLanguages().catch(() => null) : null;
   const pressHoldShown = window.neo.platform === 'darwin' && !!window.neo.setPressHold;
-  const bd = document.createElement('div');
+  // dictionaries the writer added (#280); only the desktop can add them
+  const canAddDictionary = !!window.neo.addDictionary;
+  let addedLangs = canAddDictionary ? await window.neo.addedSpellLanguages().catch(() => []) : [];
+  const bd = document.createElement('dialog');
   bd.className = 'modal-backdrop';
+  bd.setAttribute('aria-labelledby', 'opt-title');
   optionsOpen = bd;
   const features = FEATURES.filter((f) => !IS_POCKET || f.pocket);
   const check = (id, on, label, desc) => `
@@ -91,9 +95,14 @@ async function openOptions() {
       <input type="checkbox" data-opt="${id}"${on ? ' checked' : ''}>
       <span><span class="opt-label">${label}</span>${desc ? `<span class="opt-desc">${desc}</span>` : ''}</span>
     </label>`;
-  const spellCodes = Object.keys(SPELL_LANGUAGE_NAMES);
+  const spellOptions = () => [
+    ...Object.keys(SPELL_LANGUAGE_NAMES).map((code) => ({ code, label: SPELL_LANGUAGE_NAMES[code] })),
+    ...addedLangs
+  ].map((lang) => `<option value="${escHtml(lang.code)}"${lang.code === library.spellLanguage ? ' selected' : ''}>${escHtml(lang.label)}</option>`).join('');
+  const dictionaryButtons = () => `<button type="button" class="opt-button" data-dictionary="add">${t('Add…')}</button>${addedLangs.length
+    ? `<button type="button" class="opt-button" data-dictionary="show">${t('Show folder')}</button>` : ''}`;
   bd.innerHTML = `
-    <div class="modal options-modal" role="dialog" aria-modal="true" aria-labelledby="opt-title">
+    <div class="modal options-modal">
       <h2 id="opt-title">${t('Options')}</h2>
       <div class="opt-panel" tabindex="-1">
         <section>
@@ -111,6 +120,11 @@ async function openOptions() {
               <option value="pantser"${library.writingStyle !== 'plotter' ? ' selected' : ''}>${t('Blank Page')}</option>
               <option value="plotter"${library.writingStyle === 'plotter' ? ' selected' : ''}>${t('Outline First')}</option>
             </select></label>
+          <label class="opt-row opt-select"><span class="opt-label">${t('Count')}</span>
+            <select data-opt="countUnit">
+              <option value="words"${!byChars() ? ' selected' : ''}>${t('Words')}</option>
+              <option value="chars"${byChars() ? ' selected' : ''}>${t('Characters')}</option>
+            </select></label>
           ${featureOn('exports') ? check('chapterTitles', !!library.exportCustomChapterTitles, t('Chapter titles only'), t('Exports show a chapter’s own title without “Chapter 7” before it.')) : ''}
         </section>
         <section>
@@ -118,12 +132,14 @@ async function openOptions() {
           ${langs && langs.list && langs.list.length > 1 ? `<label class="opt-row opt-select"><span class="opt-label">${t('Interface language')}</span>
             <select data-opt="uiLanguage">${langs.list.map((l) => `<option value="${escHtml(l.code)}"${l.code === langs.current ? ' selected' : ''}>${escHtml(l.name)}</option>`).join('')}</select></label>` : ''}
           <label class="opt-row opt-select"><span class="opt-label">${t('Spellcheck language')}</span>
-            <select data-opt="spellLanguage">${spellCodes.map((c) => `<option value="${c}"${c === library.spellLanguage ? ' selected' : ''}>${escHtml(SPELL_LANGUAGE_NAMES[c])}</option>`).join('')}</select></label>
+            <select data-opt="spellLanguage">${spellOptions()}</select></label>
+          ${canAddDictionary ? `<div class="opt-row opt-select"><span class="opt-label">${t('Custom dictionaries')}</span>
+            <span class="opt-steps opt-dictionaries">${dictionaryButtons()}</span></div>` : ''}
           ${IS_POCKET ? '' : `<div class="opt-row opt-select"><span class="opt-label">${t('Interface size')}</span>
             <span class="opt-steps"><button type="button" data-zoom="-1" aria-label="${t('Smaller')}">−</button><span class="opt-zoom"></span><button type="button" data-zoom="1" aria-label="${t('Larger')}">+</button><button type="button" class="btn-link" data-zoom="0">${t('Reset')}</button></span></div>`}
         </section>
       </div>
-      <div class="opt-foot"><button class="m-ok btn-gold">${t('Done')}</button></div>
+      <div class="opt-foot"><button class="m-ok btn-gold" autofocus>${t('Done')}</button></div>
     </div>`;
   document.body.appendChild(bd);
   const allBtn = bd.querySelector('.opt-all');
@@ -159,9 +175,26 @@ async function openOptions() {
       if (window.neo.writingStyleState) window.neo.writingStyleState(library.writingStyle);
       return;
     }
+    if (opt === 'countUnit') {
+      library.countUnit = on; // saved even when it's the language's own, so it holds if the language changes
+      await writeLibrary(library);
+      countUnitChanged();
+      return;
+    }
     if (opt === 'chapterTitles') { library.exportCustomChapterTitles = !!on; await writeLibrary(library); return; }
     if (opt === 'spellLanguage') { await changeSpellLanguage(on); return; }
     if (opt === 'uiLanguage') { close(); window.neo.setUiLanguage(on); }
+  });
+  bd.addEventListener('click', async (e) => {
+    const link = e.target.closest && e.target.closest('[data-dictionary]');
+    if (!link) return;
+    if (link.dataset.dictionary === 'show') { window.neo.showAddedDictionaries(); return; }
+    const code = await window.neo.addDictionary();
+    if (!code) return;
+    await changeSpellLanguage(code);
+    addedLangs = await window.neo.addedSpellLanguages().catch(() => addedLangs);
+    bd.querySelector('[data-opt="spellLanguage"]').innerHTML = spellOptions();
+    bd.querySelector('.opt-dictionaries').innerHTML = dictionaryButtons();
   });
   bd.addEventListener('click', async (e) => {
     const z = e.target.closest && e.target.closest('[data-zoom]');
@@ -173,9 +206,22 @@ async function openOptions() {
     applyFonts();
     paintZoom();
   });
-  const close = () => { bd.remove(); optionsOpen = null; };
+  const close = () => { bd.close(); bd.remove(); optionsOpen = null; };
   bd.querySelector('.m-ok').onclick = close;
-  bd.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
-  bd.addEventListener('mousedown', (e) => { if (e.target === bd) close(); });
-  bd.querySelector('.m-ok').focus();
+  bd.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  bd.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.isComposing) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+    const stops = [...bd.querySelectorAll('button:enabled, input:enabled, select:enabled')]
+      .filter((el) => el.getClientRects().length);
+    const edge = e.shiftKey ? stops[0] : stops.at(-1);
+    if (document.activeElement !== edge) return;
+    e.preventDefault();
+    (e.shiftKey ? stops.at(-1) : stops[0]).focus();
+  });
+  bd.showModal();
 }

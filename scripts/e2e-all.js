@@ -21,7 +21,9 @@ const files = fs.readdirSync(dir).filter((f) => f.endsWith('.e2e.js'))
 const electron = require('electron'); // the path to the binary, from Node
 const headless = process.platform === 'linux' && !process.env.DISPLAY;
 const xvfb = headless && spawnSync('sh', ['-c', 'command -v xvfb-run']).status === 0;
-const extra = process.platform === 'linux' ? ['--no-sandbox'] : [];
+// The tests read NEO's English: a computer set to a language NEO speaks
+// (Japanese, say) would otherwise run them in it
+const extra = ['--lang=en-US', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])];
 
 let failed = 0;
 for (const f of files) {

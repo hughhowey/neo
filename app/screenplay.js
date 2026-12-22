@@ -1001,7 +1001,7 @@ function spCounters() {
   const len = spLengthText();
   const wc = $('#word-counter');
   if (wordMode === 'book') setText(wc, t('{pages} pages · ~{n} min', { pages: len.text, n: len.minutes }));
-  else setText(wc, t('{n} words', { n: bookWordCount() }));
+  else setText(wc, countLabel(bookWordCount()));
   const pos = $('#pos-counter');
   setText(pos, spPosScene
     ? t('scene {n} of {total}', { n: spCurrentScene(), total: spLayout.scenes.length })
@@ -1313,7 +1313,7 @@ function spPaste(e, body, chId) {
   const marker = 'sp' + Date.now().toString(36);
   const out = lines.map((l, i) => `<p${l.type === 'action' ? '' : ` class="sp-${l.type}"`}${i === lines.length - 1 ? ` data-sp-paste="${marker}"` : ''}>${l.html || '<br>'}</p>`).join('');
   document.execCommand('insertHTML', false, out);
-  stripJunkSpans(body);
+  quietJunkSpans(body);
   const last = body.querySelector(`p[data-sp-paste="${marker}"]`);
   if (last) last.removeAttribute('data-sp-paste');
   for (const p of body.querySelectorAll('p[data-sp-paste]')) p.removeAttribute('data-sp-paste');

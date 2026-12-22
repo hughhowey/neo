@@ -136,13 +136,12 @@ function capitalSlips(el) {
     const lead = text.match(/^[\s"'“‘„«»(\[¿¡—–-]*/)[0].length;
     if (/\p{Ll}/u.test(text[lead] || '') && !/^\p{Ll}\./u.test(text.slice(lead, lead + 2))) mark(lead);
     // a letter after a full stop (not an ellipsis or an abbreviation)
-    const stop = /(?<!\.)\.\s+["'“‘„«(\[]?(\p{Ll})/gu;
+    const stop = /(?<!\.)\.\s+["'“‘„«(\[]?\p{Ll}/gu;
     let m;
     while ((m = stop.exec(text))) {
-      const before = text.slice(0, m.index).match(/([\p{L}.]+)$/u);
-      const word = before ? before[1].toLowerCase() : '';
-      if (CAPS_ABBREV.has(word) || /^\p{L}$/u.test(word)) continue; // Mr. smith, J. r. r.
-      mark(m.index + m[0].length - 1);
+      const at = m.index + m[0].length - 1;
+      if (!sentenceStarts(text.slice(0, at))) continue;
+      mark(at);
     }
     // English "i", "i'm", "i'd" … standing alone (not "i.e." or "(i)")
     if (english) {
@@ -209,7 +208,8 @@ function toggleSpellcheck() {
 const SPELL_LANGUAGE_NAMES = {
   'en-US': t('US English'), 'en-GB': t('UK English'), 'en-CA': t('Canadian English'),
   'en-AU': t('Australian English'), fr: t('French'), es: t('Spanish'), de: t('German'),
-  nl: t('Dutch'), pl: t('Polish'), 'pt-BR': t('Brazilian Portuguese'), ro: t('Romanian'), ru: t('Russian'), uk: t('Ukrainian'), hu: t('Hungarian'), sv: t('Swedish'), da: t('Danish')
+  nl: t('Dutch'), pl: t('Polish'), 'pt-BR': t('Brazilian Portuguese'), ro: t('Romanian'), ru: t('Russian'), uk: t('Ukrainian'), hu: t('Hungarian'), sv: t('Swedish'), da: t('Danish'),
+  el: t('Greek')
 };
 async function changeSpellLanguage(code) {
   const ok = await window.neo.setSpellLanguage(code);
@@ -224,7 +224,10 @@ async function changeSpellLanguage(code) {
     CSS.highlights.delete('neo-spell');
     scanSpellingHere();
   }
-  toast(t('Spellcheck: {lang}', { lang: SPELL_LANGUAGE_NAMES[code] || code }));
+  // a dictionary the writer added (#280) is named in the interface's language
+  let lang = SPELL_LANGUAGE_NAMES[code];
+  if (!lang) { try { lang = new Intl.DisplayNames([NeoI18n.getLocale()], { type: 'language' }).of(code); } catch { lang = code; } }
+  toast(t('Spellcheck: {lang}', { lang }));
 }
 
 // right-click a flagged word for suggestions
@@ -757,14 +760,14 @@ function statsChartSvg() {
   const goalLine = goal
     ? `<line x1="${PAD}" x2="${W - PAD}" y1="${(H - PAD - (goal / maxC) * (H - PAD * 2 - 20)).toFixed(1)}" y2="${(H - PAD - (goal / maxC) * (H - PAD * 2 - 20)).toFixed(1)}" stroke="#c9a86a" stroke-dasharray="5,4" stroke-width="1" opacity="0.7"/>`
     : '';
-  return `<svg id="stats-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escHtml(t('Words written over the last 30 days')).replace(/"/g, '&quot;')}">
+  return `<svg id="stats-chart" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${escHtml((byChars() ? t('Characters written over the last 30 days') : t('Words written over the last 30 days'))).replace(/"/g, '&quot;')}">
     ${bars}
     <path d="${line}" fill="none" stroke="#c9a86a" stroke-width="2"/>
     ${goalLine}
   </svg>
   <div class="stats-legend">
     <span>${t('30 days ago')}</span>
-    <span class="sl-daily">▮ ${t('daily words')}</span>
+    <span class="sl-daily">▮ ${(byChars() ? t('daily characters') : t('daily words'))}</span>
     <span style="color:var(--accent)">— ${t('total')}${goal ? ' · - - ' + t('goal') : ''}</span>
     <span>${t('today')}</span>
   </div>`;
@@ -797,10 +800,10 @@ function openCoverArt() {
   bd.innerHTML = `
     <div class="modal" style="width:540px">
       <h2 style="font-size:17px">${t('Cover art')}</h2>
-      <p>${t('Every book gets a cover on the shelf: an abstract with the title set in type. With an OpenAI key, NEO can also read a story once it passes {n} words and paint a cover from the text. Paintings stay on your shelf — exports never include them.', { n: PAINT_AT })}</p>
+      <p>${byChars() ? t('Every book gets a cover on the shelf: an abstract with the title set in type. With an OpenAI key, NEO can also read a story once it passes {n} characters and paint a cover from the text. Paintings stay on your shelf — exports never include them.', { n: paintAt() }) : t('Every book gets a cover on the shelf: an abstract with the title set in type. With an OpenAI key, NEO can also read a story once it passes {n} words and paint a cover from the text. Paintings stay on your shelf — exports never include them.', { n: PAINT_AT })}</p>
       <div class="stats-row">
         <select id="ca-provider" hidden>${provOptions}</select>
-        <label class="st-check"><input id="ca-auto" type="checkbox"${cs.auto === false ? '' : ' checked'}/> ${t('paint at {n} words', { n: PAINT_AT })}</label>
+        <label class="st-check"><input id="ca-auto" type="checkbox"${cs.auto === false ? '' : ' checked'}/> ${(byChars() ? t('paint at {n} characters', { n: paintAt() }) : t('paint at {n} words', { n: PAINT_AT }))}</label>
       </div>
       <div class="stats-row st-covers">
         <label>${t('API key')} <input id="ca-key" type="password" autocomplete="off" spellcheck="false" style="width:300px"/></label>
@@ -899,14 +902,14 @@ function openStats() {
       <h2 style="font-size:17px">${hasBook ? t('{title} — progress', { title: escHtml(shownTitle(book.title)) }) : t('Goals')}</h2>
       ${hasBook ? `
       <div class="stats-nums">
-        <div><div class="big">${fmtNum(total)}</div><div class="lbl">${t('total words')}</div></div>
+        <div><div class="big">${fmtNum(total)}</div><div class="lbl">${(byChars() ? t('total characters') : t('total words'))}</div></div>
         <div><div class="big">${fmtNum(wordsToday)}</div><div class="lbl">${t('today')}</div></div>
         <div><div class="big">${book.wordGoal ? Math.min(100, Math.round(total / book.wordGoal * 100)) + '%' : '—'}</div><div class="lbl">${t('of book goal')}</div></div>
       </div>
       ${statsChartSvg()}` : ''}
       <div class="stats-row stats-goals" style="margin-top:${hasBook ? 18 : 6}px">
-        <label>${t('Daily goal')} <input id="st-daily" type="number" min="0" value="${library.dailyGoal || ''}" placeholder="500"/></label>
-        ${hasBook ? `<label>${t('Book goal')} <input id="st-book" type="number" min="0" value="${book.wordGoal || ''}" placeholder="80000"/></label>` : ''}
+        <label>${t('Daily goal')} <input id="st-daily" type="number" min="0" value="${library.dailyGoal || ''}" placeholder="${byChars() ? 2000 : 500}"/></label>
+        ${hasBook ? `<label>${t('Book goal')} <input id="st-book" type="number" min="0" value="${book.wordGoal || ''}" placeholder="${byChars() ? 100000 : 80000}"/></label>` : ''}
       </div>
       <div class="stats-row stats-goals">
         <label>${t('Day ends at')}
@@ -917,7 +920,7 @@ function openStats() {
       </div>
       ${hasBook ? `
       <div class="stats-row stats-goals">
-        <label>${t('Sprint')} <input id="st-sprint" type="number" min="50" value="${sprint ? sprint.target : 500}"/> ${t('words')}</label>
+        <label>${t('Sprint')} <input id="st-sprint" type="number" min="50" value="${sprint ? sprint.target : 500}"/> ${(byChars() ? t('characters') : t('words'))}</label>
         <button id="st-sprint-btn" class="btn-gold" style="align-self: center;">${sprint && !sprint.done ? t('End sprint') : t('Start sprint')}</button>
       </div>` : ''}
       <div style="text-align:right;margin-top:14px">
@@ -947,12 +950,13 @@ function openStats() {
     bd.querySelector('#st-sprint-btn').onclick = () => {
       if (sprint && !sprint.done) {
         const got = bookWordCount() - sprint.startCount;
-        toast(t('Sprint ended — {n} words in {min} min', { n: got, min: Math.round((Date.now() - sprint.startTime) / 60000) }));
+        const min = Math.round((Date.now() - sprint.startTime) / 60000);
+        toast((byChars() ? t('Sprint ended — {n} characters in {min} min', { n: got, min }) : t('Sprint ended — {n} words in {min} min', { n: got, min })));
         sprint = null;
       } else {
         const target = parseInt(bd.querySelector('#st-sprint').value, 10) || 500;
         sprint = { target, startCount: bookWordCount(), startTime: Date.now(), done: false, bookId: book.id };
-        toast(t('Sprint started — {n} words. Go.', { n: target }));
+        toast((byChars() ? t('Sprint started — {n} characters. Go.', { n: target }) : t('Sprint started — {n} words. Go.', { n: target })));
       }
       close();
     };

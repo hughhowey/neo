@@ -3,7 +3,8 @@
 /* ================================================================== */
 /*  PRINT BOOK — a paperback for KDP                                   */
 /*  File → Export → Paperback for KDP… lays the open book out as a     */
-/*  print-ready interior PDF at one of KDP's four common trim sizes,   */
+/*  print-ready interior PDF at KDP's common trim sizes or the UK and  */
+/*  European ones (#404),                                              */
 /*  and a cover template sized to its page count. This builds the      */
 /*  book's HTML; main.js (print:paperback) lays it out in pages with   */
 /*  Paged.js, hyphenates it, sets the inside margin KDP asks for at    */
@@ -14,9 +15,22 @@ const PRINT_TRIMS = [
   { id: '5x8', label: '5 × 8 in', mm: '127 × 203 mm', size: 10.5, outside: 0.6, perPage: 250 },
   { id: '5.25x8', label: '5.25 × 8 in', mm: '133 × 203 mm', size: 10.75, outside: 0.6, perPage: 265 },
   { id: '5.5x8.5', label: '5.5 × 8.5 in', mm: '140 × 216 mm', size: 11, outside: 0.65, perPage: 290 },
-  { id: '6x9', label: '6 × 9 in', mm: '152 × 229 mm', size: 11.5, outside: 0.75, perPage: 330 }
+  { id: '6x9', label: '6 × 9 in', mm: '152 × 229 mm', size: 11.5, outside: 0.75, perPage: 330 },
+  // The sizes British and German readers know (#404), on a row of their own.
+  // B format is KDP's own 5.06 × 7.81, the same book to the millimetre; the
+  // others are custom sizes on KDP (`custom`), which the dialog explains.
+  { id: '110x178mm', label: '110 × 178 mm', name: tk('UK A format'), size: 10, outside: 0.55, perPage: 200, row: 2, custom: true },
+  { id: '120x190mm', label: '120 × 190 mm', name: tk('Germany'), size: 10.25, outside: 0.6, perPage: 225, row: 2, custom: true },
+  { id: '5.06x7.81', label: '5.06 × 7.81 in', mm: '129 × 198 mm', name: tk('UK B format'), size: 10.5, outside: 0.6, perPage: 245, row: 2 },
+  { id: '135x216mm', label: '135 × 216 mm', name: tk('Demy'), size: 10.75, outside: 0.6, perPage: 280, row: 2, custom: true },
+  { id: '148x210mm', label: '148 × 210 mm', name: tk('A5'), size: 11, outside: 0.65, perPage: 300, row: 2, custom: true }
 ];
-const PRINT_DIMS = { '5x8': [5, 8], '5.25x8': [5.25, 8], '5.5x8.5': [5.5, 8.5], '6x9': [6, 9] };
+// inches; main.js's KDP_TRIMS holds the same
+const PRINT_DIMS = {
+  '5x8': [5, 8], '5.25x8': [5.25, 8], '5.5x8.5': [5.5, 8.5], '6x9': [6, 9],
+  '110x178mm': [110 / 25.4, 178 / 25.4], '120x190mm': [120 / 25.4, 190 / 25.4], '5.06x7.81': [5.06, 7.81],
+  '135x216mm': [135 / 25.4, 216 / 25.4], '148x210mm': [148 / 25.4, 210 / 25.4]
+};
 // a CSS string, for the running heads
 // (a "<" as an escape too, so a name can't close the style block it sits in)
 const cssString = (s) => '"' + String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/</g, '\\3c ').replace(/[\n\r]+/g, ' ') + '"';
@@ -261,6 +275,12 @@ ${body}
 </body></html>`;
 }
 
+// the first words of a paragraph, for a message
+function firstWords(s, n) {
+  const text = String(s || '').trim();
+  return text.length > n ? text.slice(0, n).replace(/\s+\S*$/, '') + '…' : text;
+}
+
 // File → Export → Paperback for KDP…: the size, the paper, and what goes
 // at the back. The choices are kept: the book's with the book, the
 // contact details with the name it's written under.
@@ -292,15 +312,18 @@ async function printPaperback() {
   const reviewDefault = t('If you enjoyed {title}, please consider leaving a review on Amazon or Goodreads. Even a line or two helps other readers find the book, and it means a great deal to me.', { title: book.title });
   const reviewText = ap.reviewText ? ap.reviewText.split('{title}').join(book.title) : reviewDefault;
   const field = (id, label, value, ph = '') => `<label>${label}<input id="${id}" type="text" spellcheck="false" value="${escHtml(value || '').replace(/"/g, '&quot;')}" placeholder="${escHtml(ph).replace(/"/g, '&quot;')}"/></label>`;
+  // the size kept from last time, if NEO still offers it
+  const startTrim = PRINT_TRIMS.some((x) => x.id === bp.trim) ? bp.trim : '5.5x8.5';
   const bd = document.createElement('div');
   bd.className = 'modal-backdrop';
   bd.innerHTML = `
     <div class="modal print-modal" style="width:560px">
       <h2 style="font-size:17px">${t('Paperback for KDP')}</h2>
       <p class="pm-hint">${t('A print-ready interior PDF and a cover template sized to its page count, for Amazon KDP.')}</p>
-      <div class="pm-row pm-trims">${PRINT_TRIMS.map((x) => `
-        <button type="button" class="fr-choice${(bp.trim || '5.5x8.5') === x.id ? ' sel' : ''}" data-trim="${x.id}"><strong>${x.label}</strong><span>${x.mm}</span></button>`).join('')}
-      </div>
+      ${[1, 2].map((row) => `<div class="pm-row pm-trims">${PRINT_TRIMS.filter((x) => (x.row || 1) === row).map((x) => `
+        <button type="button" class="fr-choice${startTrim === x.id ? ' sel' : ''}" data-trim="${x.id}"${x.name && x.mm ? ` title="${x.mm}"` : ''}><strong>${x.label}</strong><span>${x.name ? escHtml(t(x.name)) : x.mm}</span></button>`).join('')}
+      </div>`).join('')}
+      <p class="pm-hint pm-custom" hidden></p>
       <div class="pm-row">
         <label>${t('Paper')}
           <select id="pm-paper">
@@ -335,11 +358,19 @@ async function printPaperback() {
     e.currentTarget.hidden = true;
     ta.focus();
   };
-  let trim = bp.trim || '5.5x8.5';
+  let trim = startTrim;
+  // a size that isn't on KDP's own list is entered there as a custom size
+  const customNote = () => {
+    const x = PRINT_TRIMS.find((s) => s.id === trim);
+    const note = bd.querySelector('.pm-custom');
+    note.hidden = !(x && x.custom);
+    if (x && x.custom) note.textContent = t('Not one of KDP’s standard sizes: on KDP, choose “Select a different size” and enter {size}. KDP doesn’t offer Expanded Distribution for a custom size.', { size: x.label });
+  };
+  customNote();
   const selTrim = bd.querySelector('.fr-choice.sel');
   if (selTrim) selTrim.focus({ preventScroll: true });
   for (const b of bd.querySelectorAll('[data-trim]')) {
-    b.onclick = () => { trim = b.dataset.trim; b.focus({ preventScroll: true }); bd.querySelectorAll('[data-trim]').forEach((x) => x.classList.toggle('sel', x === b)); };
+    b.onclick = () => { trim = b.dataset.trim; b.focus({ preventScroll: true }); bd.querySelectorAll('[data-trim]').forEach((x) => x.classList.toggle('sel', x === b)); customNote(); };
   }
   const go = await new Promise((resolve) => {
     bd.querySelector('.m-ok').onclick = () => resolve(true);
@@ -390,7 +421,7 @@ async function printPaperback() {
   const d = bookExportData();
   opts.alsoBy = opts.alsoByText ? opts.alsoByText.split('\n') : [];
   opts.reviewWords = opts.reviewText || reviewDefault;
-  const words = d.sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + countWords(p.text || ''), 0), 0);
+  const words = d.sections.reduce((n, s) => n + s.paras.reduce((m, p) => m + wordsOf(p.text || ''), 0), 0); // the trim's words to a page
   const per = (PRINT_TRIMS.find((x) => x.id === opts.trim) || PRINT_TRIMS[0]).perPage;
   toast(t('Setting the pages…'), 600000);
   printPaperback.busy = true;
@@ -406,7 +437,18 @@ async function printPaperback() {
     let msg = t('Saved the interior ({pages} pages) and its cover template (spine {spine} in)', { pages: r.pages, spine: r.spine });
     if (r.tooFew) msg += ' · ' + t('KDP needs at least 24 pages');
     if (r.tooMany) msg += ' · ' + t('more pages than KDP prints on this paper');
-    toast(msg, 9000);
+    // the pages are checked against the book: a paragraph the layout lost is
+    // said here, with its page and its words, never left for the writer to
+    // find in a printed proof (#595)
+    const missing = Array.isArray(r.missing) ? r.missing : [];
+    if (missing.length) {
+      const words = firstWords(missing[0].text, 60);
+      msg += ' · ' + (missing.length === 1
+        ? t('Page {page} is missing a paragraph: “{text}”. Your book is safe; check that page before you upload.', { page: missing[0].page, text: words })
+        : t('{n} paragraphs are missing from the pages (the first on page {page}: “{text}”). Your book is safe; check those pages before you upload.', { n: missing.length, page: missing[0].page, text: words }));
+      window.neo.logError('paperback missing text: ' + missing.length + ' of ' + (r.checked || 0) + ' paragraphs · ' + JSON.stringify(missing));
+    }
+    toast(msg, missing.length ? 20000 : 9000);
   } catch (err) {
     window.neo.logError('paperback: ' + (err && err.stack || err));
     toast(t('Couldn’t export: {error}', { error: plainError(err) }), 8000);
@@ -761,7 +803,7 @@ ${opts.cover ? `<div class="coverpage"><img src="data:${opts.cover.mime};base64,
 ${d.subtitle ? `<p class="sub">${escHtml(d.subtitle)}</p>` : ''}
 <p class="auth">${escHtml(d.author)}</p></div>
 ${body}
-${opts.stamp ? `<p class="prov">${t('{n} words · exported from NEO on {date}', { n: total, date: stamp })}</p>` : ''}
+${opts.stamp ? `<p class="prov">${(byChars() ? t('{n} characters · exported from NEO on {date}', { n: total, date: stamp }) : t('{n} words · exported from NEO on {date}', { n: total, date: stamp }))}</p>` : ''}
 </body></html>`;
 }
 
@@ -1871,9 +1913,9 @@ async function doEmailDraft() {
     if (!ok) return;
   }
   const total = bookWordCount();
-  const subject = t('NEO draft — {title} — {n} words — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) });
+  const subject = (byChars() ? t('NEO draft — {title} — {n} characters — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) }) : t('NEO draft — {title} — {n} words — {date}', { title: shownTitle(book.title), n: total, date: fmtDate(new Date()) }));
   const hash = await manuscriptHash();
-  const body = t('Draft snapshot of “{title}” — {n} words.', { title: shownTitle(book.title), n: total }) + '\n'
+  const body = (byChars() ? t('Draft snapshot of “{title}” — {n} characters.', { title: shownTitle(book.title), n: total }) : t('Draft snapshot of “{title}” — {n} words.', { title: shownTitle(book.title), n: total })) + '\n'
     + t('Sent from NEO on {date}.', { date: new Date().toLocaleString(NeoI18n.getLocale()) }) + '\n\n'
     + t('SHA-256 fingerprint of the manuscript text:') + `\n${hash}\n\n`
     + (library.emailMethod === 'gmail' || library.emailMethod === 'mailto'
@@ -2174,21 +2216,21 @@ window.neo.onMenu(async (msg) => {
     const next = nextZoomStep(library.uiZoom, msg.value);
     if (next !== snapZoom(library.uiZoom)) {
       library.uiZoom = next;
-      await writeLibrary(library);
       applyFonts();
+      await writeLibrary(library);
     }
   }
   if (msg.type === 'uiBright') {
     // the tab you're on decides which of the two settings this is
     if (brightAside()) library.uiBrightAside = !document.body.classList.contains('bright');
     else library.uiBright = !document.body.classList.contains('bright');
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'pageTheme') {
     library.pageTheme = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'fontSize') {
     await setEditorFontSize(msg.value);
@@ -2198,21 +2240,23 @@ window.neo.onMenu(async (msg) => {
     if (name) {
       library.fonts = library.fonts || {};
       library.fonts.body = name;
+      applyFonts();
       await writeLibrary(library);
+    } else {
+      applyFonts(); // also undoes a hover preview after Cancel
     }
-    applyFonts(); // also undoes a hover preview after Cancel
   }
   if (msg.type === 'bodyFont') {
     library.fonts = library.fonts || {};
     library.fonts.body = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
   if (msg.type === 'dropCap') {
     library.fonts = library.fonts || {};
     library.fonts.dropcap = msg.value;
-    await writeLibrary(library);
     applyFonts();
+    await writeLibrary(library);
   }
 });
 

@@ -160,6 +160,24 @@ test('a chapter deleted here is named in book.json, and a list written before th
   assert.ok(!(await page()).includes('DELETEME'));
 });
 
+test('deleting from the editor keeps both its Darlings copy and the newer disk revision', async () => {
+  const chId = await addChapterHere('Local words in the deleted chapter.');
+  await saved();
+  const chapters = path.join(dir, 'chapters');
+  const local = (await js(`chapterText(${JSON.stringify(chId)})`)).trim();
+  const remote = 'A newer revision of the chapter being deleted.';
+  theirChapter(chId, remote);
+  await js(`deleteChapterToDarlings(${JSON.stringify(chId)})`);
+  assert.ok(!readMeta().chapterOrder.includes(chId));
+  assert.equal(fs.existsSync(path.join(chapters, chId + '.html')), false);
+  const kept = fs.readdirSync(chapters).find((name) => name.startsWith(chId + '.html.bak-'));
+  assert.ok(kept);
+  assert.equal(fs.readFileSync(path.join(chapters, kept), 'utf8'), '<p>' + remote + '</p>');
+  const darlings = JSON.parse(fs.readFileSync(path.join(dir, 'darlings.json'), 'utf8'));
+  assert.ok(darlings.some((d) => d.text === local.slice(0, 2000)));
+  assert.ok((await js("document.getElementById('hint').textContent")).includes(kept));
+});
+
 test('ordinary saves go through: typing still writes book.json', async () => {
   await saved();
   const before = readMeta().modified;
@@ -226,6 +244,117 @@ test('a copy with words the page lacks is still kept as the chapter after it', a
   assert.equal(ids.length, startCount + 1, 'one chapter from the other device');
   assert.ok((await page()).includes('OTHERDEVICEWORDS'));
   assert.ok(/herewords/.test(fs.readFileSync(file, 'utf8')));
+});
+
+test('a failed recovery metadata save leaves the original intact and can be retried', async () => {
+  await saved();
+  const chId = (await order())[0];
+  const id = JSON.stringify(chId);
+  const file = path.join(dir, 'chapters', chId + '.html');
+  const remote = '<p>From the other device during a failed save.</p>';
+  const local = '<p>Written while the other device was away.</p>';
+  const count = (await order()).length;
+  fs.writeFileSync(file, remote);
+  await js(`(async () => {
+    const putMeta = writeBookMeta;
+    writeBookMeta = async () => { throw new Error('test: recovery metadata is unavailable'); };
+    try {
+      chapterHTML[${id}] = ${JSON.stringify(local)};
+      await refreshFromDisk();
+      await chapterChain[book.id + '/' + ${id}]?.catch(() => {});
+    } finally {
+      writeBookMeta = putMeta;
+    }
+  })()`);
+  assert.equal(fs.readFileSync(file, 'utf8'), remote);
+  assert.equal(readMeta().chapterOrder.length, count);
+
+  await js(`(async () => {
+    await persistChapter(${id});
+    await openBook(book.id);
+  })()`);
+  const ids = readMeta().chapterOrder;
+  assert.equal(ids.length, count + 1);
+  assert.equal(ids[0], chId);
+  assert.equal(fs.readFileSync(file, 'utf8'), local);
+  assert.equal(fs.readFileSync(path.join(dir, 'chapters', ids[1] + '.html'), 'utf8'), remote);
+  assert.match(await page(), /From the other device during a failed save/);
+});
+
+// ---- the same with the book closed: nothing on the page to compare with, so
+// NEO goes by this computer's own copy of what it last had (last words) ----
+const chapterFile = (id) => path.join(dir, 'chapters', id + '.html');
+const anHourAgo = (file) => { const t = new Date(Date.now() - 3600e3); fs.utimesSync(file, t, t); };
+const reopen = async (whileClosed) => {
+  const id = await js('book.id');
+  await saved();
+  await js('backToShelf()');
+  await tick(400);
+  whileClosed();
+  await js(`openBook(${JSON.stringify(id)})`);
+  await tick(900);
+};
+const darlingTexts = () => js('darlings.map((d) => d.text)');
+
+test('an older copy of a chapter put back while the book was closed: the newer words go to Darlings (#526)', async () => {
+  const id = await addChapterHere('The morning copy of this chapter.');
+  const before = fs.readFileSync(chapterFile(id), 'utf8');
+  await caretIn((await order()).indexOf(id));
+  await typeKeys(' And everything written tonight.');
+  await reopen(() => { fs.writeFileSync(chapterFile(id), before); anHourAgo(chapterFile(id)); });
+  assert.doesNotMatch(await page(), /written tonight/, 'the page shows what the library holds');
+  assert.match((await darlingTexts())[0], /And everything written tonight/);
+  // said once: the next time it opens there's nothing to add
+  const n = (await darlingTexts()).length;
+  await reopen(() => {});
+  assert.equal((await darlingTexts()).length, n);
+});
+
+test('a newer version from the other device while the book was closed is simply the chapter', async () => {
+  const id = await addChapterHere('A line to be rewritten elsewhere.');
+  await saved();
+  const n = (await darlingTexts()).length;
+  await reopen(() => theirChapter(id, 'A line rewritten on the iPad.'));
+  assert.match(await page(), /rewritten on the iPad/);
+  assert.equal((await darlingTexts()).length, n);
+});
+
+test('an older book.json that has never heard of a chapter: its words go to Darlings', async () => {
+  const older = (await saved(), readMeta());
+  const id = await addChapterHere('A chapter the old list never knew.');
+  await reopen(() => { fs.writeFileSync(path.join(dir, 'book.json'), JSON.stringify(older)); });
+  assert.ok(!(await order()).includes(id));
+  assert.match((await darlingTexts())[0], /A chapter the old list never knew/);
+});
+
+test('what counts as lost: a passage, not a trim; and never words the book still has', async () => {
+  const r = await js(`(() => {
+    const p = (...t) => t.map((x) => '<p>' + x + '</p>').join('');
+    const long = 'word '.repeat(80).trim() + ' end.';
+    const novel = Array.from({ length: 300 }, (_, i) => 'The rain came down on the harbor and the lights went out ' + i + '.');
+    return {
+      trim: lostWords({ a: p('One.') }, { a: { html: p('One.', 'Two.') } }),
+      passage: lostWords({ a: p('One.') }, { a: { html: p('One.', long) } }),
+      older: lostWords({ a: p('One.') }, { a: { html: p('One.', 'Two.'), older: true } }),
+      // common words, all of them elsewhere in the book, in other sentences
+      novel: lostWords({ a: p('One.'), b: p(...novel) }, { a: { html: p('One.', 'The lights came down and the rain went out.'), older: true } }),
+      split: lostWords({ a: p('One.'), b: p(long) }, { a: { html: p('One.', long), older: true } }),
+      kept: lostWords({ a: p('One.') }, { a: { html: p('One.', long), older: true } }, { elsewhere: [p(long)] }),
+      coming: lostWords({ a: '' }, { a: { html: p('One.'), older: true } }),
+      removed: lostWords({}, { a: { html: p('One.') } }, { removed: ['a'] })
+    };
+  })()`);
+  assert.deepEqual(r, { trim: [], passage: ['a'], older: ['a'], novel: ['a'], split: [], kept: [], coming: [], removed: [] });
+});
+
+test('a chapter deleted here leaves no copy behind to come back', async () => {
+  const id = await addChapterHere('Deleted on purpose.');
+  await saved();
+  await js(`deleteChapterToDarlings(${JSON.stringify(id)})`);
+  await tick(500);
+  const n = (await darlingTexts()).length;
+  await reopen(() => {});
+  assert.equal((await darlingTexts()).length, n);
 });
 
 async function main() {

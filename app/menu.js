@@ -138,34 +138,84 @@ const boardShowing = () => !!book && currentTab === 'outline' && $('#editor-view
 // it's on screen, otherwise the point being pinched, otherwise the middle
 // of the page. Then scroll it back to where it was.
 function keepReadingPlace(change, at) {
+  if ($('#editor-view').hidden) { change(); return; }
+  const spot = readingSpot(at);
+  change();
+  if (spot) backToSpot(spot); // reads the new layout
+}
+// that spot, and how far down the page's view it stands
+function readingSpot(at) {
   const sc = $('#paper-scroll');
-  if (!sc || $('#editor-view').hidden) { change(); return; }
   const box = sc.getBoundingClientRect();
-  const topOf = (r) => {
-    const rect = r.getBoundingClientRect();
-    if (rect.height) return rect.top;
-    const el = r.startContainer.nodeType === Node.ELEMENT_NODE ? r.startContainer : r.startContainer.parentElement;
-    return el ? el.getBoundingClientRect().top : null; // an empty line has no text to measure
-  };
-  let anchor = null;
+  let range = null;
   const sel = window.getSelection();
   if (!at && sel.rangeCount && sc.contains(sel.anchorNode)) {
     const caret = sel.getRangeAt(0).cloneRange();
     caret.collapse(true);
-    const y = topOf(caret);
-    if (y !== null && y >= box.top && y <= box.bottom) anchor = caret;
+    const y = spotTop(caret);
+    if (y !== null && y >= box.top && y <= box.bottom) range = caret;
   }
-  if (!anchor) {
+  if (!range) {
     const x = Math.min(box.right - 1, Math.max(box.left + 1, at ? at.x : box.left + box.width / 2));
     const y = Math.min(box.bottom - 1, Math.max(box.top + 1, at ? at.y : box.top + box.height / 2));
     const r = document.caretRangeFromPoint(x, y);
-    if (r && sc.contains(r.startContainer)) anchor = r;
+    if (r && sc.contains(r.startContainer)) range = r;
   }
-  const before = anchor && topOf(anchor);
-  change();
-  if (before === null || before === undefined) return;
-  const after = topOf(anchor); // reads the new layout
-  if (after !== null) sc.scrollTop += after - before;
+  const y = range && spotTop(range);
+  return y === null ? null : { range, y: y - box.top };
+}
+function spotTop(r) {
+  const rect = r.getBoundingClientRect();
+  if (rect.height) return rect.top;
+  const el = r.startContainer.nodeType === Node.ELEMENT_NODE ? r.startContainer : r.startContainer.parentElement;
+  return el ? el.getBoundingClientRect().top : null; // an empty line has no text to measure
+}
+function backToSpot(spot) {
+  const sc = $('#paper-scroll');
+  if (!sc.contains(spot.range.startContainer)) return; // the page was drawn anew
+  const box = sc.getBoundingClientRect();
+  const y = spotTop(spot.range);
+  if (y !== null) sc.scrollTop += y - box.top - spot.y;
+}
+
+// The window made larger or smaller sets the page anew too, and with the page
+// zoomed or in the Pages view the book jumped chapters away (#624). By the
+// time the window says it changed, the old page is gone, so the spot is noted
+// as the writer goes, and held until the new page has settled (the Pages view
+// counts its pages a moment later) or the writer moves. (Pocket's page has its
+// own way with the on-screen keyboard, which also resizes it.)
+let windowSpot = null;
+let windowSettles = 0; // while the new size settles, nothing is noted
+if (!IS_POCKET) {
+  let noting = false;
+  const note = () => {
+    if (noting || windowSettles || !book) return;
+    noting = true;
+    requestAnimationFrame(() => {
+      noting = false;
+      if (!windowSettles && book && !$('#editor-view').hidden) windowSpot = readingSpot();
+    });
+  };
+  $('#paper-scroll').addEventListener('scroll', note, { passive: true });
+  document.addEventListener('selectionchange', note);
+  document.addEventListener('input', note);
+  const hold = () => {
+    if (!windowSettles) return;
+    if (!book || $('#editor-view').hidden || Date.now() > windowSettles) { windowSettles = 0; note(); return; }
+    // a spot low in a tall window stays in sight in a short one
+    const room = $('#paper-scroll').clientHeight - 60;
+    backToSpot({ range: windowSpot.range, y: Math.min(windowSpot.y, Math.max(0, room)) });
+    requestAnimationFrame(hold);
+  };
+  window.addEventListener('resize', () => {
+    if (!book || !windowSpot || $('#editor-view').hidden) return;
+    const holding = windowSettles;
+    windowSettles = Date.now() + 500;
+    if (!holding) hold();
+  });
+  for (const type of ['wheel', 'keydown', 'pointerdown']) {
+    window.addEventListener(type, () => { if (windowSettles) { windowSettles = 0; note(); } }, { capture: true, passive: true });
+  }
 }
 
 function setPageZoom(next, at) {
@@ -365,8 +415,8 @@ function bookShortcutSections() {
       ...(on('focus') ? [[K('⌘⇧O', 'Ctrl+Shift+O'), tk('Cycle focus mode'), tk('Off → paragraph → sentence → off.')]] : []),
       [IS_MAC ? '⌥⌘↓' : ['Ctrl+Alt+↓', 'Ctrl+Page Down'], tk('Go to the next chapter')],
       [IS_MAC ? '⌥⌘↑' : ['Ctrl+Alt+↑', 'Ctrl+Page Up'], tk('Go to the previous chapter')],
-      [K('⌥⌘→', 'Ctrl+Alt+→'), tk('Go to the next tab'), tk('Manuscript, Notes, Outline, Darlings, then round again.')],
-      [K('⌥⌘←', 'Ctrl+Alt+←'), tk('Go to the previous tab')],
+      [IS_MAC ? '⌥⌘→' : ['Ctrl+Alt+→', 'Ctrl+Shift+Page Down'], tk('Go to the next tab'), tk('Manuscript, Notes, Outline, Darlings, then round again.')],
+      [IS_MAC ? '⌥⌘←' : ['Ctrl+Alt+←', 'Ctrl+Shift+Page Up'], tk('Go to the previous tab')],
       [['F6', K('⌃Tab', 'Ctrl+Tab')], tk('Move between the page, the chapters, the notes and the bottom bar'), tk('Add Shift to go back. Esc returns to the page. On the shelf: the books, then the header.')],
       ...(IS_MAC ? [
         ['⌘H', tk('Hide NEO')],
