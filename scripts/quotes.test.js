@@ -81,6 +81,10 @@ const styles = [
   ['nl', '', `"Hij zei 'hallo.'"`, '“Hij zei ‘hallo.’”'],
   ['pt', '', `"Ele disse 'olá.'"`, '“Ele disse ‘olá.’”'],
   ['ko', '', `"그가 '안녕'"`, '“그가 ‘안녕’”'],
+  // Japanese: 「…」 with 『…』 inside, straight after a letter, no spaces
+  ['ja', '', `"彼は'はい'と言った"`, '「彼は『はい』と言った」'],
+  ['ja', '', `彼は"はい"と言った。"そう"`, '彼は「はい」と言った。「そう」'],
+  ['ja', '', `"Don't"`, '「Don’t」'],
   // French: «  » spaced, the same marks inside
   ['fr', '', `"Il a dit "non""`, `«${NNBSP}Il a dit «${NNBSP}non${NNBSP}»${NNBSP}»`],
   ['fr', '', `"Il a dit "non." Puis rien."`, `«${NNBSP}Il a dit «${NNBSP}non.${NNBSP}» Puis rien.${NNBSP}»`],

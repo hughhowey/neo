@@ -600,9 +600,37 @@ const SEGMENTED_SCRIPTS = [
 let wordSegmenter = null;
 let wordSegmenterLang = '';
 
+// What NEO counts: words, or characters (library.countUnit). Japanese and
+// Chinese put no space between words and their writers count characters
+// (文字数, 字数), so an interface in either starts on characters until the
+// writer picks. Every count follows it: the counters, goals, sprints, the
+// statistics, the cards and the pages (400 characters to a page, the
+// Japanese manuscript sheet, against 250 words). Manuscript Format, an
+// English-language submission standard, always counts words (wordsOf).
+function countUnit() {
+  const lib = typeof library !== 'undefined' ? library : null;
+  if (lib && (lib.countUnit === 'chars' || lib.countUnit === 'words')) return lib.countUnit;
+  return /^(ja|zh)\b/i.test(NeoI18n.getLocale()) ? 'chars' : 'words';
+}
+const byChars = () => countUnit() === 'chars';
+
+// The characters of a text the way Japanese and Chinese writers count them
+// (Word's 文字数, spaces not included): every letter, digit and punctuation
+// mark, but no space, line break, invisible mark or combining accent, so
+// が is one whether typed whole or as か plus its dakuten.
+function countChars(text) {
+  const s = text.replace(/[\s\p{M}​-‍⁠﻿­]+/gu, '');
+  return s.length - (s.match(/[\uD800-\uDBFF][\uDC00-\uDFFF]/g) || []).length;
+}
+
+// The story's count in the writer's unit (countUnit)
+function countWords(text) {
+  return byChars() ? countChars(text) : wordsOf(text);
+}
+
 // a word holds at least one letter or digit, so French « » and spaced
 // dashes are not counted as words
-function countWords(text) {
+function wordsOf(text) {
   const trimmed = text.trim();
   if (trimmed === '') return 0;
   if (window.Intl && Intl.Segmenter) {
@@ -715,7 +743,27 @@ function paraEntry(p) {
   if (!e) paraWords.set(p, e = {});
   return e;
 }
-const segmented = (text) => SEGMENTED_SCRIPTS.some((s) => s.chars.test(text));
+// (characters add up paragraph by paragraph whatever the script)
+const segmented = (text) => !byChars() && SEGMENTED_SCRIPTS.some((s) => s.chars.test(text));
+
+// The writer changed the unit: every kept count is in the old one. The book
+// is counted again and the day keeps its tally, the way text read from disk
+// does (wordsFromDisk), so the switch is not taken for writing.
+function countUnitChanged() {
+  wordCache = {};
+  document.querySelectorAll('.chapter-body > *').forEach((p) => paraWords.delete(p));
+  if (!book) return;
+  book.wordCount = bookWordCount(); // not a crossing of PAINT_AT
+  scheduleMetaSave();
+  wordsFromDisk();
+  updateCounters();
+  if ($('#editor-view').hidden) return;
+  renderNav();
+  if (currentTab !== 'manuscript') switchTab(currentTab); // the cards and Darlings show counts too
+}
+
+// "{n} words" or "{n} characters": the label of a count in the writer's unit
+const countLabel = (n) => (byChars() ? t('{n} characters', { n }) : t('{n} words', { n }));
 
 // Page of pages counts the words from the chapter's start to the caret as
 // they stand, marks and ghosts too. The paragraphs above the caret's give

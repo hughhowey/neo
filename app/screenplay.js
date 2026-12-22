@@ -1001,7 +1001,7 @@ function spCounters() {
   const len = spLengthText();
   const wc = $('#word-counter');
   if (wordMode === 'book') setText(wc, t('{pages} pages · ~{n} min', { pages: len.text, n: len.minutes }));
-  else setText(wc, t('{n} words', { n: bookWordCount() }));
+  else setText(wc, countLabel(bookWordCount()));
   const pos = $('#pos-counter');
   setText(pos, spPosScene
     ? t('scene {n} of {total}', { n: spCurrentScene(), total: spLayout.scenes.length })
