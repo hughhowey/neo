@@ -314,7 +314,9 @@ document.addEventListener('selectionchange', () => {
 
 function syncChapter(body, chId) {
   markDialogueOpening(body);
+  const own = typedNow[chId] === chapterHTML[chId];
   chapterHTML[chId] = captureBody(body);
+  if (own) typedNow[chId] = chapterHTML[chId]; // the page's own change, not another device's
   wordCache[chId] = null;
   scheduleChapterSave(chId);
   updateCounters();

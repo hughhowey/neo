@@ -49,14 +49,17 @@ function wireChapterBody(body, chId) {
       const sc = $('#paper-scroll');
       const keep = sc.scrollTop;
       if (keepTypingStyle(document, () => sel.collapse(sel.anchorNode, sel.anchorOffset)).length) sc.scrollTop = keep;
+      typedPause = true; // and a step of NEO's own begins with the next letter
     }, 1000);
   };
-  body.addEventListener('input', () => {
+  body.addEventListener('input', (e) => {
     sealUndoOnEdit(); // chapterHTML is still the text from before this edit
     breakRun = 0; // fresh typing: ⌘Z belongs to the engine again
     if (isScript()) scriptInput(body);
     markDialogueOpening(body);
+    const was = chapterHTML[chId];
     chapterHTML[chId] = captureBody(body);
+    noteTyping(chId, was, chapterHTML[chId], e.inputType);
     wordCache[chId] = null;
     scheduleChapterSave(chId);
     if (nbspMarksEnabled) paintNonBreakingMarks();
@@ -69,6 +72,7 @@ function wireChapterBody(body, chId) {
   });
   // paste without formatting
   body.addEventListener('paste', (e) => {
+    clearStaleUndo();
     // a script's lines keep their elements; a script pasted as text is read
     if (isScript() && spPaste(e, body, chId)) return;
     e.preventDefault();
@@ -109,12 +113,7 @@ function wireChapterBody(body, chId) {
     if (html) {
       document.execCommand('insertHTML', false, cleanPasteHtml(html, { style: dashStyle(), quotes, ...edges }));
       // the engine wraps inserted HTML (and its neighbours) in style spans
-      if (body.querySelector('span:not(.ph-mark):not(.fn)')) {
-        const caret = captureCaret();
-        stripJunkSpans(body);
-        restoreCaret(caret);
-        syncChapter(body, chId); // what's saved is the cleaned paragraph
-      }
+      quietJunkSpans(body);
       reconcileMarks();
     } else if (text) {
       const parts = text.replace(/\r/g, '').split(/\n+/).filter((p) => p.trim());
@@ -130,7 +129,7 @@ function wireChapterBody(body, chId) {
         const styled = markdownOff() ? null : markdownInline(line);
         if (styled) {
           document.execCommand('insertHTML', false, styled);
-          stripJunkSpans(body); // the engine wraps inserted HTML in style spans
+          quietJunkSpans(body); // the engine wraps inserted HTML in style spans
         } else document.execCommand('insertText', false, line);
       });
     }
@@ -162,14 +161,18 @@ function wireChapterBody(body, chId) {
     // rides on Enter with nothing being composed, as on GNOME (Wayland, IBus),
     // where it kept ⇧Enter and ⌘⇧Enter from ever reaching NEO.
     if (composing || e.isComposing || (e.keyCode === 229 && e.key !== 'Enter')) return;
+    clearStaleUndo();
+    // a new key is a new edit, however fast it follows (Delete held down)
+    if (undoStack.length) undoStack[undoStack.length - 1].armed = true;
+    if (typedPause) typedCaret = captureCaret();
     // count consecutive Enters — the double/triple rhythm works mid-sentence
     if (e.key === 'Enter' && !e.shiftKey) enterRun++;
     else enterRun = 0;
     // ⌘Z right after a break operation undoes the break via the structural
     // stack — the engine's own undo never saw it and would corrupt the page
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && keyLetter(e) === 'z' && breakRun > 0 && undoStack.length) {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && keyLetter(e) === 'z' && undoStack.length && (breakRun > 0 || onlyActionLeft())) {
       e.preventDefault();
-      breakRun--;
+      breakRun = Math.max(0, breakRun - 1);
       structuralUndo();
       return;
     }
@@ -909,6 +912,14 @@ function stripJunkSpans(el) {
   }
 }
 
+// The same on a page whose edits ⌘Z must still take back: the spans lose
+// their style but stay where they are (the engine's history points at them,
+// and unwrapped, a paste undone left words behind). They never reach the file
+// (dropJunkSpans).
+function quietJunkSpans(el) {
+  for (const s of el.querySelectorAll('span[style]:not(.ph-mark):not(.fn), b[style], i[style], em[style], strong[style], u[style], s[style], strike[style], sub[style], sup[style]')) s.removeAttribute('style');
+}
+
 // Enter once: new paragraph. Enter twice: *** section break — wherever the
 // caret is, even mid-sentence. Enter three times: the chapter splits here.
 let enterRun = 0;
@@ -958,6 +969,26 @@ function splitChapterAt(body, chId, block, sel, was) {
   breakRun++;
 }
 
+// The writing done since NEO's last action on the page has all been taken
+// back: the engine has nothing left to undo, and the page stands exactly as
+// that action (or the typing before it) left it. ⌘Z goes on to it, instead of
+// doing nothing.
+function onlyActionLeft() {
+  const { after, typed, onPage } = undoStack[undoStack.length - 1];
+  if (!after || !(typed || onPage) || document.queryCommandEnabled('undo')) return false;
+  const ids = Object.keys(chapterHTML);
+  return ids.length === Object.keys(after.chapterHTML).length && ids.every((c) => sameText(chapterHTML[c], after.chapterHTML[c]));
+}
+
+// the words of the caret's paragraph that stand after the caret
+function textAfterCaret(block) {
+  const at = window.getSelection().getRangeAt(0);
+  const rest = document.createRange();
+  rest.selectNodeContents(block);
+  try { rest.setStart(at.endContainer, at.endOffset); } catch { return ''; }
+  return rest.toString();
+}
+
 function handleEnter(e, body, chId) {
   if (e.key !== 'Enter' || e.shiftKey) return false;
   const sel = window.getSelection();
@@ -971,11 +1002,6 @@ function handleEnter(e, body, chId) {
   if (!isStory(chId) && !block.classList.contains('poetry')) {
     e.preventDefault();
     enterRun = 0;
-    if (block.querySelector('span:not(.ph-mark):not(.fn)')) {
-      const caret = captureCaret();
-      stripJunkSpans(block);
-      restoreCaret(caret);
-    }
     document.execCommand('insertParagraph');
     syncChapter(body, chId);
     return true;
@@ -998,6 +1024,11 @@ function handleEnter(e, body, chId) {
       return true;
     }
     const wasPoetry = block.classList.contains('poetry');
+    // in the middle of a poem's line, the words that move down shed their
+    // italic by hand; the engine's undo, replayed over that, emptied the line
+    // and lost them, so taking this one back is NEO's
+    const words = wasPoetry && /\S/.test(textAfterCaret(block));
+    if (words) snapshotStructure('poetry paragraph to prose');
     document.execCommand('insertParagraph');
     const cur = caretBlock(body);
     if (cur && cur !== block) {
@@ -1006,6 +1037,10 @@ function handleEnter(e, body, chId) {
       placeCaret(cur, 0);
     }
     syncChapter(body, chId);
+    if (words) {
+      resetNativeUndo();
+      breakRun++;
+    }
     return true;
   }
   const prev = block.previousElementSibling;
@@ -1060,16 +1095,12 @@ function handleEnter(e, body, chId) {
       return true;
     }
 
-    // normal Enter — native split so ⌘Z keeps working; junk spans (which
-    // make the engine clone whole paragraphs) are stripped first if present
+    // normal Enter — native split so ⌘Z keeps working. The engine's style
+    // spans, from two paragraphs joined, stay on the page (dropJunkSpans keeps
+    // them out of the file): taken off here, the next ⌘Z put the joined
+    // paragraph back without taking it out of the one above, so it stood twice
     e.preventDefault();
     caretOffFootnote(sel);
-    if (block.querySelector('span:not(.ph-mark):not(.fn)')) {
-      // Unwrapping moves text nodes, so preserve the caret's text position.
-      const caret = captureCaret();
-      stripJunkSpans(block);
-      restoreCaret(caret);
-    }
     document.execCommand('insertParagraph');
     syncChapter(body, chId);
     return true;

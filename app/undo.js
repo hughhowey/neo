@@ -114,15 +114,94 @@ document.addEventListener('pointerdown', (e) => {
 }, true);
 
 // The engine's undo history must never replay against a document NEO has
-// rearranged by hand — clear it whenever such a rearrangement happens.
+// rearranged by hand — clear it whenever such a rearrangement happens. The
+// engine forgets a chapter's edits when the chapter leaves the page, so it is
+// lifted out and put straight back. (Turning its editing off and on used to
+// do it, and in Electron 43 no longer does: old edits stayed, and ⌘Z played
+// them over the new page, doubling a paragraph or emptying one. Pocket keeps
+// that way: there, lifting out the chapter could put the keyboard away.)
 function resetNativeUndo() {
   const caret = captureCaret();
   if (!caret) return;
-  const bodyEl = document.querySelector(`.chapter[data-id="${caret.chId}"] .chapter-body`);
-  if (!bodyEl) return;
-  bodyEl.contentEditable = 'false';
-  bodyEl.contentEditable = 'true';
-  restoreCaret(caret);
+  const bodyOf = (chId) => document.querySelector(`.chapter[data-id="${chId}"] .chapter-body`);
+  const here = bodyOf(caret.chId);
+  if (!here) return;
+  const stale = staleUndo || new Set();
+  staleUndo = null;
+  if (IS_POCKET) {
+    here.contentEditable = 'false';
+    here.contentEditable = 'true';
+    restoreCaret(caret);
+    return;
+  }
+  // a selection goes back letter for letter: the words are the same ones
+  const sel = window.getSelection();
+  const { anchorNode, anchorOffset, focusNode, focusOffset, isCollapsed: collapsed } = sel;
+  const sc = $('#paper-scroll');
+  const top = sc.scrollTop;
+  for (const chId of new Set([caret.chId, ...stale])) {
+    const body = bodyOf(chId);
+    if (!body) continue;
+    const next = body.nextSibling;
+    const parent = body.parentNode;
+    body.remove();
+    parent.insertBefore(body, next);
+    if (spellOn) scheduleSpellRescan(chId, body); // the marks drawn over its words went with it
+  }
+  if (nbspMarksEnabled) paintNonBreakingMarks();
+  if (collapsed) { restoreCaret(caret); return; }
+  here.focus({ preventScroll: true });
+  sel.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+  currentChapterId = caret.chId;
+  sc.scrollTop = top;
+}
+// NEO's action is about to rearrange the page: until the engine's history is
+// cleared (by the action itself, or before the next key at the latest), the
+// chapters whose edits it still remembers
+let staleUndo = null;
+function clearStaleUndo() { if (staleUndo && !IS_POCKET) resetNativeUndo(); }
+
+// The typing between two of NEO's actions. The engine takes it back while it
+// is the latest thing done; an action clears the engine's history, so the
+// typing before it is kept here, a step for each pause, and ⌘Z goes on to it
+// once the action itself has been taken back.
+let typedRun = []; // { chId, html, caret }: a chapter as it was before each run of typing
+let typedNow = {}; // each of those chapters as this page last had it
+let typedPause = true; // the next edit starts a run
+let typedCaret = null; // where the caret stood when it did
+const TYPED_STEPS = 60;
+const sameText = (a, b) => a === b || String(a).replace(/&nbsp;/g, ' ') === String(b).replace(/&nbsp;/g, ' ');
+// from the input event: was is the chapter before the edit, now after it
+function noteTyping(chId, was, now, inputType) {
+  if (IS_POCKET || was === now) return;
+  // changed from elsewhere (another device's text): what came before is not ours to put back
+  if (typedRun.length && typedNow[chId] !== undefined && typedNow[chId] !== was) typedRun = [];
+  if (inputType === 'historyUndo') {
+    for (let i = typedRun.length - 1; i >= 0; i--) {
+      if (typedRun[i].chId === chId && sameText(typedRun[i].html, now)) { typedRun.length = i; break; }
+    }
+  } else if (typedPause || inputType === 'historyRedo' || !typedRun.length || typedRun[typedRun.length - 1].chId !== chId) {
+    typedRun.push({ chId, html: was, caret: typedCaret || captureCaret() });
+    if (typedRun.length > TYPED_STEPS) typedRun.shift();
+    typedPause = false;
+  }
+  typedNow[chId] = now;
+}
+function typedToSteps() {
+  const run = typedRun;
+  typedRun = [];
+  typedPause = true;
+  if (!run.length || run.some((e) => chapterHTML[e.chId] !== typedNow[e.chId])) return;
+  const lists = { darlings: JSON.parse(JSON.stringify(darlings)), stickies: JSON.parse(JSON.stringify(stickies)) };
+  const steps = [];
+  let html = { ...chapterHTML };
+  for (const e of run.reverse()) {
+    if (html[e.chId] === e.html) continue;
+    const after = { chapterHTML: html, ...lists };
+    html = { ...html, [e.chId]: e.html };
+    steps.unshift({ typed: true, armed: true, label: 'typing', caret: e.caret, chapterHTML: html, after, ...lists });
+  }
+  undoStack.push(...steps);
 }
 
 // The state right after a structural action, taken just before the first
@@ -143,6 +222,7 @@ const UNDO_DEPTH = 50;
 function captureStructure(label, opts) {
   return {
     armed: false, // the action's own edits, in this same moment, don't seal it
+    onPage: currentTab === 'manuscript',
     label,
     rejoin: !!(opts && opts.rejoin),
     outlineFocus: (opts && opts.outlineFocus) || null, // the outline line to return to
@@ -163,17 +243,26 @@ function snapshotStructure(label, opts) {
   if (!book) return;
   maybeDailySnapshot();
   sealUndo(undoStack[undoStack.length - 1]);
+  staleUndo = new Set(typedRun.map((e) => e.chId));
+  typedToSteps();
   const snap = captureStructure(label, opts);
   undoStack.push(snap);
   redoStack = []; // a new action: what was undone before it can't come back over it
   setTimeout(() => { snap.armed = true; }, 30);
-  if (undoStack.length > UNDO_DEPTH) undoStack.shift();
+  // (the typing between the actions kept doesn't count against them)
+  while (undoStack.filter((u) => !u.typed).length > UNDO_DEPTH || undoStack.length > UNDO_DEPTH * 4) undoStack.shift();
 }
 
 async function structuralUndo(fromRedo) {
   const snap = undoStack.pop();
   if (!snap || !book) return;
   sealUndo(snap); // nothing typed since: the state now is the action's own
+  if (snap.typed) { // only words: the book's order, titles and notes stay as they are
+    const { chapterOrder, chapterKinds, chapterTitles, chapterNotes, sectionNotes, looseCards, sceneNotes } = captureStructure();
+    Object.assign(snap, { chapterOrder, chapterKinds, chapterTitles, chapterNotes, sectionNotes, looseCards, sceneNotes });
+  }
+  typedRun = [];
+  typedPause = true;
   const forward = captureStructure(fromRedo ? 'undo of a redo' : 'redo'); // the state this undo leaves, for Redo
   const after = snap.after;
   // Chapter by chapter: one the action changed and nothing touched since
@@ -241,7 +330,15 @@ async function structuralUndo(fromRedo) {
   if (currentTab === 'outline') { renderOutline(snap.outlineFocus || undefined); sidePaneForTab('outline'); }
   updateCounters();
   restoreCaret(snap.caret); // back to work, no announcement
-  if (snap.rejoin) rejoinAtCaret();
+  if (snap.rejoin) {
+    rejoinAtCaret();
+    // the first Enter went with it: the typing before is what's next to undo
+    const before = undoStack[undoStack.length - 1];
+    if (before && before.typed) {
+      before.after = { ...before.after, chapterHTML: { ...chapterHTML } };
+      if (Object.keys(chapterHTML).every((c) => sameText(chapterHTML[c], before.chapterHTML[c]))) undoStack.pop();
+    }
+  }
   resetNativeUndo();
   // an undo that sets writing aside says where it went (#377): a chapter that
   // went back looks, to the writer, like words that vanished

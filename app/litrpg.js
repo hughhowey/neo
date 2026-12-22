@@ -71,7 +71,6 @@ function litrpgEnter(e, body, chId) {
     breakRun++;
     return true;
   }
-  if (block.querySelector('span:not(.ph-mark):not(.fn)')) stripJunkSpans(block);
   // the engine's own split, so ⌘Z sees it
   document.execCommand('insertParagraph');
   const cur = caretBlock(body);
@@ -177,11 +176,7 @@ function pasteIntoBox(body, chId, html, text) {
     }
     if (line) document.execCommand('insertText', false, line);
   });
-  if (body.querySelector('span:not(.ph-mark):not(.fn)')) {
-    const caret = captureCaret();
-    stripJunkSpans(body);
-    restoreCaret(caret);
-  }
+  quietJunkSpans(body);
   syncChapter(body, chId);
 }
 // NEO's own copied paragraphs with boxes among them: box lines keep their
