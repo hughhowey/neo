@@ -943,7 +943,7 @@ function splitChapterAt(body, chId, block, sel, was) {
   let n = block;
   while (n) {
     const next = n.nextElementSibling;
-    parts.push(n.outerHTML);
+    parts.push(n);
     n.remove();
     n = next;
   }
@@ -951,7 +951,7 @@ function splitChapterAt(body, chId, block, sel, was) {
   syncChapter(body, chId);
   const idx = book.chapterOrder.indexOf(chId);
   const newId = createChapterAt(idx + 1);
-  chapterHTML[newId] = parts.join('') || '<p><br></p>';
+  chapterHTML[newId] = captureParas(parts) || '<p><br></p>';
   persistChapter(newId);
   renderChapters();
   settle();

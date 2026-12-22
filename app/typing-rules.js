@@ -73,6 +73,10 @@ function captureBody(body) {
   return dropJunkSpans(body.innerHTML).replace(/<(b|i|em|strong|u|s|strike|sub|sup)\s+style="[^"]*"/g, '<$1').replace(/<p\b[^>]*>/g, (tag) => tag.replace(/ data-(?:attr|speech|first|walk|fnopen)=""/g, '')
     .replace(/ data-(?:pg|fill|contd|ghost|ghost-empty|sp-paste|scene-note)(?:="[^"]*")?/g, ''));
 }
+// …and paragraphs on their way to a chapter of their own, the same
+function captureParas(ps) {
+  return captureBody({ innerHTML: ps.map((p) => p.outerHTML).join('') });
+}
 
 // The engine's style spans (stripJunkSpans), left out of what's saved. A
 // cut, Backspace or Delete across paragraphs wraps the words it joins in

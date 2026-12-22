@@ -1274,7 +1274,7 @@ function sectionToChapter(chId, segIdx) {
   if (seg.id) book.sectionNotes[chId] = book.sectionNotes[chId].filter((s) => s.id !== seg.id);
   const prose = seg.ps.filter((p) => !p.classList.contains('ghost'));
   for (const p of prose) delete p.dataset.secId;
-  const html = prose.length ? prose.map((p) => p.outerHTML).join('') : '<p><br></p>';
+  const html = prose.length ? captureParas(prose) : '<p><br></p>';
   const newId = newEntryId();
   book.chapterOrder.splice(book.chapterOrder.indexOf(chId) + 1, 0, newId);
   chapterHTML[newId] = html;

@@ -171,6 +171,19 @@ test('a title changed since stays when typing is taken back', async () => {
   assert.equal(await js(`book.chapterTitles[book.chapterOrder[0]]`), 'A new title');
 });
 
+test('a chapter split off joined paragraphs is saved without the engine\'s spans', async () => {
+  await start();
+  await caret(1, 0);
+  await key('Backspace');
+  await caret(0, 'One one one.'.length);
+  await run(['Enter', 'Enter', 'Enter']);
+  await tick(200);
+  const saved = await js(`book.chapterOrder.map((c) => chapterHTML[c])`);
+  assert.equal(saved.length, 2);
+  assert.match(saved[1], /^<p>Two two two\.<\/p>/);
+  assert.doesNotMatch(saved.join(''), /<span|data-first/);
+});
+
 async function main() {
   await app.whenReady();
   let failed = 0;
