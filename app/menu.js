@@ -424,7 +424,7 @@ function bookShortcutSections() {
       ] : [])
     ] },
     // only for writers who turned them on (Options)
-    ...(vimEnabled ? [{ title: tk('Vim keys'), rows: [
+    ...(vimEnabled ? [{ title: tk('Vim mode'), rows: [
       ['Esc', tk('Stop writing and move around the page'), tk('i, a or o goes back to writing.')],
       ['h j k l', tk('Left, down, up, right')],
       ['w b e', tk('Next word, previous word, end of word')],
@@ -439,7 +439,11 @@ function bookShortcutSections() {
       ['v', tk('Select'), tk('Move to stretch it, then y to copy or d to cut.')],
       ['x', tk('Delete the letter under the caret')],
       ['/', tk('Find')],
-      ['n N', tk('Next or previous match')]
+      ['n N', tk('Next or previous match')],
+      ...(IS_POCKET ? [] : [
+        [':w :q', tk('Save, or go back to the shelf')],
+        [':', tk('Any other vim command'), tk('The keys are Neovim’s own, so what you know from vim works here, and so does your vimrc.')]
+      ])
     ] }] : [])
   ];
 }

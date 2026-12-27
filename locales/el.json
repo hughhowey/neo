@@ -403,7 +403,7 @@
   "Add Shift to go back. Esc returns to the page. On the shelf: the books, then the header.": "Προσθέστε Shift για επιστροφή. Το Esc επιστρέφει στη σελίδα. Στο ράφι: πρώτα τα βιβλία και μετά η κεφαλίδα.",
   "Hide NEO": "Απόκρυψη NEO",
   "Hide other apps": "Απόκρυψη άλλων εφαρμογών",
-  "Vim keys": "Πλήκτρα Vim",
+  "Vim mode": "Λειτουργία Vim",
   "Stop writing and move around the page": "Σταματήστε να γράφετε και μετακινηθείτε στη σελίδα",
   "i, a or o goes back to writing.": "Τα i, a ή o επιστρέφουν στη συγγραφή.",
   "Left, down, up, right": "Αριστερά, κάτω, πάνω, δεξιά",

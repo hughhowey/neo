@@ -721,7 +721,7 @@
   "Press and hold for accents": "Удерживать для ввода ударений и диакритики",
   "Vim keys on — Esc to move, i to write": "Клавиши Vim включены — Esc, чтобы перемещаться, i, чтобы писать",
   "Vim keys off": "Клавиши Vim выключены",
-  "Vim keys": "Клавиши Vim",
+  "Vim mode": "Режим Vim",
   "Stop writing and move around the page": "Прервать письмо и перемещаться по странице",
   "i, a or o goes back to writing.": "i, a или o возвращают к письму.",
   "Left, down, up, right": "Влево, вниз, вверх, вправо",

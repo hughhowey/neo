@@ -938,7 +938,7 @@
   "Press and hold for accents": "Appui long pour les accents",
   "Vim keys on — Esc to move, i to write": "Touches Vim activées — Échap pour se déplacer, i pour écrire",
   "Vim keys off": "Touches Vim désactivées",
-  "Vim keys": "Touches Vim",
+  "Vim mode": "Mode Vim",
   "Stop writing and move around the page": "Arrêter d’écrire et se déplacer dans la page",
   "Street, city, postcode": "Rue, code postal, ville",
   "i, a or o goes back to writing.": "i, a ou o pour revenir à l’écriture.",

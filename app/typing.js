@@ -609,9 +609,8 @@ function revealCaretSettled(body) {
   ro.observe(body);
   setTimeout(() => ro.disconnect(), 600);
 }
-function revealCaret() {
+function revealCaret(rect = caretRect()) {
   const sc = $('#paper-scroll');
-  const rect = caretRect();
   if (!rect) return;
   const box = sc.getBoundingClientRect();
   const room = Math.min(48, box.height / 6);

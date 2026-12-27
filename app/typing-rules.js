@@ -1292,3 +1292,117 @@ window.addEventListener('keydown', (e) => {
   e.stopPropagation();
   gotoChapter(e.key === 'ArrowDown' || e.key === 'PageDown' ? 1 : -1);
 }, true);
+
+/* ================================================================== */
+/*  FULL SCREEN KEYS, AND MAKING CHAPTERS                              */
+/* ================================================================== */
+
+// Escape also exits regular fullscreen from the bookshelf
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !$('#editor-view').hidden) return;
+  if (document.querySelector('.modal-backdrop:not([hidden])')) return;
+  window.neo.fullscreenEscape();
+});
+
+// ---- full screen keys: ⌘Enter (Ctrl+Enter) everywhere, and F11 off the Mac,
+// where most programs use it (on a Mac, F11 shows the desktop)
+function isFullScreenKey(e, mac) {
+  if (e.key === 'F11') return !mac && !e.repeat && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey);
+  return e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
+}
+// ---- end of full screen keys ----
+
+// toggle fullscreen from anywhere
+document.addEventListener('keydown', (e) => {
+  if (!isFullScreenKey(e, IS_MAC)) return;
+  if (document.querySelector('.modal-backdrop:not([hidden])')) return;
+  e.preventDefault();
+  window.neo.fullscreenToggle();
+});
+
+// ---- carried alignment rules: a new chapter opens set as the story is (#426) ----
+// The alignment most of a chapter's prose is set in: '' for left (NEO's
+// default), null for a chapter with no prose yet. Breaks, outline ghosts,
+// poetry, flush lines, script lines and empty lines don't count. A tie goes
+// to the later paragraph.
+function chapterAlign(html) {
+  const count = {};
+  let best = null;
+  for (const m of String(html || '').matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)) {
+    const cls = (/\bclass="([^"]*)"/.exec(m[1]) || [])[1] || '';
+    if (/(^|\s)(scene-break|ghost|poetry|flush|litrpg|sp-[\w-]+)(\s|$)/.test(cls)) continue;
+    if (!m[2].replace(/<[^>]*>|&nbsp;|\s/g, '')) continue;
+    let a = (/text-align:\s*([a-z]+)/.exec(m[1]) || [])[1] || '';
+    if (!['center', 'right', 'justify'].includes(a)) a = '';
+    count[a] = (count[a] || 0) + 1;
+    if (best === null || count[a] >= count[best]) best = a;
+  }
+  return best;
+}
+// A new chapter's empty first line, set the way the nearest story with
+// words in it is: the chapters before it first, then the ones after (a new
+// first chapter). Pages such as a dedication or a part are passed over.
+function newChapterHtml(order, at, htmlOf, story) {
+  for (const c of [...order.slice(0, at).reverse(), ...order.slice(at)]) {
+    const a = story(c) ? chapterAlign(htmlOf(c)) : null;
+    if (a !== null) return a ? `<p style="text-align: ${a};"><br></p>` : '<p><br></p>';
+  }
+  return '<p><br></p>';
+}
+// ---- end of carried alignment rules ----
+
+function createChapterAt(idx) {
+  const chId = 'ch-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  // (from the order as it stands, before the new chapter joins it)
+  const first = isScript() ? '<p><br></p>' : newChapterHtml(book.chapterOrder, idx, (c) => chapterHTML[c], (c) => isStory(c));
+  book.chapterOrder.splice(idx, 0, chId);
+  chapterHTML[chId] = first;
+  persistChapter(chId);
+  saveMeta();
+  renderChapters();
+  return chId;
+}
+
+function newChapter() {
+  // insert after the chapter you're in; at the end if you're not in one
+  const idx = currentChapterId ? book.chapterOrder.indexOf(currentChapterId) + 1 : book.chapterOrder.length;
+  const chId = createChapterAt(idx);
+  focusChapter(chId);
+}
+
+async function deleteChapterQuiet(chId) {
+  // a save still queued for this chapter must not resurrect it (nejcc, #70)
+  clearTimeout(saveTimers[chId]);
+  delete saveTimers[chId];
+  book.chapterOrder = book.chapterOrder.filter((c) => c !== chId);
+  delete chapterHTML[chId];
+  delete wordCache[chId];
+  if (book.sectionNotes) delete book.sectionNotes[chId];
+  if (book.chapterNotes) delete book.chapterNotes[chId];
+  if (book.chapterKinds) delete book.chapterKinds[chId];
+  stickies = stickies.filter((s) => s.chapterId !== chId);
+  writeSidecar(book.id, 'stickies', stickies);
+  const bookId = book.id;
+  renderChapters();
+  renderStickies();
+  // book.json lets go of the chapter before its file goes
+  await saveMeta();
+  return removeChapterFile(bookId, chId);
+}
+
+function focusChapter(chId) {
+  const body = document.querySelector(`.chapter[data-id="${chId}"] .chapter-body`);
+  if (!body) return;
+  if (!body.isContentEditable) { showEntry(chId); return; }
+  body.focus();
+  // caret at the very end
+  const range = document.createRange();
+  range.selectNodeContents(body);
+  range.collapse(false);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+  body.closest('.chapter').scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
+  currentChapterId = chId;
+  highlightNav();
+}

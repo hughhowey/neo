@@ -1087,6 +1087,9 @@ body.night .chapter-body.blank::before { color: #5f5b52; }
 /* vim keys: while moving, the caret becomes a gold block, as in vim, so a
    writer can see at a glance whether a letter will move or type */
 body.vim-nav .chapter-body, body.vim-nav #aux-editor { caret-color: var(--accent); caret-shape: block; }
+::highlight(vim-block) { background: rgba(201, 168, 106, 0.45); }
+::highlight(vim-cursor) { background: #c9a86a; color: #1c1c1c; }
+::highlight(vim-found) { background: rgba(201, 168, 106, 0.28); }
 
 /* --- Structured outline tab --- */
 .ol-line {
@@ -1520,6 +1523,10 @@ body.full-screen.focus-mode #bottombar:not(:hover):not(.attn) { opacity: 0; }
 }
 #back-to-shelf:hover { color: var(--accent); }
 #tabs { display: flex; gap: 4px; flex: 1; justify-content: center; }
+/* the tabs stand in the middle, whatever the counts beside them come to */
+#bar-left { display: flex; align-items: center; gap: 18px; flex: 1 1 0; min-width: max-content; }
+#bar-left ~ #tabs { flex: none; }
+#bar-left ~ #counters { flex: 1 1 0; min-width: max-content; justify-content: flex-end; }
 .tab {
   padding: 5px 16px; font-size: 12px; color: var(--muted);
   border-radius: 6px 6px 0 0; cursor: pointer; user-select: none;
@@ -1538,6 +1545,24 @@ body.carrying, body.carrying * { cursor: grabbing !important; } /* words on thei
   cursor: pointer; padding: 0 2px; line-height: 1;
 }
 #zoom-control button:hover, #zoom-control:hover { color: #ddd; }
+
+/* --- Vim mode: its mode in the bottom bar, its command line over it --- */
+#vim-mode { flex: none; width: 19ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #b4b0a6; font: 11px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
+/* the bar is as faint as ever, but for the mode */
+#bottombar:has(#vim-mode:not([hidden])) { opacity: 1; }
+body:not(.bright) #bottombar:not(:hover, .attn, :has(:focus-visible)):has(#vim-mode:not([hidden])) :is(#back-to-shelf, #tabs, #counters) { opacity: 0.35; }
+#vim-says {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 81; min-height: 40px; box-sizing: border-box; padding: 11px 16px;
+  background: var(--bg); border-top: 1px solid #262626; color: #cfcac0; font: 12px/18px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+#vim-says.tall { bottom: 40px; max-height: 40vh; overflow: auto; }
+#vim-says .vim-error { color: #e08a7a; }
+#vim-says .vim-caret { background: var(--accent); color: #1a1a1a; }
+body.light #vim-mode { color: #5a564e; }
+body.light #vim-says { color: #2b2926; border-top-color: #dcd8d0; }
+body.light #vim-says .vim-error { color: #a83a2a; }
+body.light #vim-says .vim-caret { color: #fff; }
 
 /* --- Find & replace bar --- */
 #searchbar {
@@ -1785,7 +1810,7 @@ body.bright .pop-menu button:disabled { color: #8a8a8a; }
    dialogs grow together; the page keeps its own size and zoom. Lengths
    that meet the page or the window are corrected for the zoom. */
 :root { --ui-zoom: 1; }
-#bookshelf-view, #nav-pane, #side-pane, #bottombar, #searchbar, #hint, .modal { zoom: var(--ui-zoom); }
+#bookshelf-view, #nav-pane, #side-pane, #bottombar, #vim-says, #searchbar, #hint, .modal { zoom: var(--ui-zoom); }
 #paper-scroll, #nav-hotzone, #side-hotzone { bottom: calc(40px * var(--ui-zoom)); }
 /* a pinned pane takes its room from the page column: the column is capped to
    the free width minus 24px, so the scrollbar keeps a 12px breath on either
@@ -1826,6 +1851,7 @@ body.bright .pop-menu button:disabled { color: #8a8a8a; }
   flex: 1 1 auto; flex-wrap: wrap; min-width: 0; gap: 2px 8px;
 }
 .ui-zoomed #dragstrip ~ #editor-view #tabs { justify-content: flex-start; }
+.ui-zoomed #dragstrip ~ #editor-view #bar-left { flex: none; }
 .ui-zoomed #dragstrip ~ #editor-view .tab { padding: 5px 8px; }
 .ui-zoomed #dragstrip ~ #editor-view .tab.darlings { margin-left: 0; }
 .ui-zoomed #dragstrip ~ #editor-view :is(#paper-scroll, #nav-hotzone, #side-hotzone) {

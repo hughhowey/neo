@@ -5,8 +5,8 @@
 /* ================================================================== */
 
 let searchState = { matches: [], idx: -1, query: '' };
-// where the caret was on the page when Find opened, and whether vim's / opened
-// it: Esc in the find bar goes back there (see returnFromSearch)
+// where the caret was on the page when Find opened, and whether vim's / (on
+// Pocket) opened it: Esc in the find bar goes back there (see returnFromSearch)
 let searchHome = null;
 let searchFromVim = false;
 
@@ -59,7 +59,7 @@ function returnFromSearch() {
   s.removeAllRanges();
   s.addRange(r);
   revealCaret();
-  if (fromVim && vimEnabled && vimEditor(ed)) vimSetNav(true);
+  if (fromVim) vimRest();
 }
 
 function paintHighlights() {

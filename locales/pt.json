@@ -667,7 +667,7 @@
   "Press and hold for accents": "Pressionar e segurar para acentos",
   "Vim keys on — Esc to move, i to write": "Teclas do Vim ligadas — Esc para se mover, i para escrever",
   "Vim keys off": "Teclas do Vim desligadas",
-  "Vim keys": "Teclas do Vim",
+  "Vim mode": "Modo Vim",
   "Stop writing and move around the page": "Parar de escrever e se mover pela página",
   "i, a or o goes back to writing.": "i, a ou o voltam à escrita.",
   "Left, down, up, right": "Esquerda, baixo, cima, direita",

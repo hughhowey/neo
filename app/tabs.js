@@ -417,25 +417,29 @@ function switchTab(name) {
     const bookId = book.id;
     const load = ++auxLoad;
     const kind = notesKind(notesPage);
-    auxEditor.contentEditable = 'false';
-    auxEditor.dataset.kind = '';
-    auxEditor.dataset.book = '';
-    auxEditor.dataset.ph = notesPage === 'book' ? '' : t('Notes for this chapter');
-    const pending = auxPending[bookId + '/' + kind];
-    (pending ? Promise.resolve(pending.html) : auxRead(bookId, kind)).then((html) => {
-      if (load !== auxLoad || !book || book.id !== bookId || currentTab !== name || notesKind(notesPage) !== kind) return;
-      auxEditor.innerHTML = html || '';
-      auxEditor.dataset.kind = kind;
-      auxEditor.dataset.book = bookId;
-      auxEditor.contentEditable = 'true';
-      auxEditor.focus({ preventScroll: true });
-      returnTo();
-      findHere();
-      vimRest();
-    }, (err) => {
+    vimThen(() => {
       if (load !== auxLoad) return;
-      window.neo.logError('notes read: ' + (err && err.message || err));
-      toast(t('NEO couldn’t read this page from disk'));
+      flushAux(); // (what vim keys still had to do there)
+      auxEditor.contentEditable = 'false';
+      auxEditor.dataset.kind = '';
+      auxEditor.dataset.book = '';
+      auxEditor.dataset.ph = notesPage === 'book' ? '' : t('Notes for this chapter');
+      const pending = auxPending[bookId + '/' + kind];
+      (pending ? Promise.resolve(pending.html) : auxRead(bookId, kind)).then((html) => {
+        if (load !== auxLoad || !book || book.id !== bookId || currentTab !== name || notesKind(notesPage) !== kind) return;
+        auxEditor.innerHTML = html || '';
+        auxEditor.dataset.kind = kind;
+        auxEditor.dataset.book = bookId;
+        auxEditor.contentEditable = 'true';
+        auxEditor.focus({ preventScroll: true });
+        returnTo();
+        findHere();
+        vimRest();
+      }, (err) => {
+        if (load !== auxLoad) return;
+        window.neo.logError('notes read: ' + (err && err.message || err));
+        toast(t('NEO couldn’t read this page from disk'));
+      });
     });
   }
 }

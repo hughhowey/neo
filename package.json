@@ -28,6 +28,7 @@
     "test:new-script": "electron scripts/new-script.e2e.js",
     "test:danish": "electron scripts/danish.e2e.js",
     "test:litrpg": "electron scripts/litrpg.e2e.js",
+    "test:vim": "node --test scripts/vim.test.js && electron scripts/vim.e2e.js",
     "test:pocket": "electron scripts/pocket.e2e.js",
     "test:e2e": "node scripts/e2e-all.js",
     "test": "node --test \"scripts/*.test.js\"",
@@ -127,7 +128,8 @@
       "node_modules/dictionary-hu/**",
       "node_modules/dictionary-da/**",
       "node_modules/dictionary-sv/**",
-      "node_modules/dictionary-uk/**"
+      "node_modules/dictionary-uk/**",
+      "vim/**"
     ],
     "extraResources": [
       {
@@ -145,6 +147,10 @@
       {
         "from": "licenses/hunspell",
         "to": "licenses/hunspell"
+      },
+      {
+        "from": "licenses/neovim",
+        "to": "licenses/neovim"
       }
     ],
     "files": [

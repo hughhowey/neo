@@ -664,7 +664,7 @@
   "Press and hold for accents": "Ingedrukt houden voor accenten",
   "Vim keys on — Esc to move, i to write": "Vim-toetsen aan — Esc om te bewegen, i om te schrijven",
   "Vim keys off": "Vim-toetsen uit",
-  "Vim keys": "Vim-toetsen",
+  "Vim mode": "Vim-modus",
   "Stop writing and move around the page": "Stoppen met schrijven en over de pagina bewegen",
   "i, a or o goes back to writing.": "i, a of o brengt je terug naar het schrijven.",
   "Left, down, up, right": "Links, omlaag, omhoog, rechts",

@@ -1,0 +1,27 @@
+Neovim
+
+With vim keys on, NEO runs Neovim 0.13.0, compiled to WebAssembly by the
+Neovim project. The three files in vim/nvim (nvim.js, nvim.wasm, nvim.data)
+are those of its release, unchanged (scripts/fetch-neovim.js brought them in):
+nvim-wasm-emscripten.zip, SHA-256
+dfd12e267efd4b705df7e1424b6061638067bb501f733844c2d3cfbacdef2803
+  https://github.com/neovim/neovim/releases/tag/v0.13.0
+
+Neovim is under the Apache License 2.0, and the parts of it that came from
+Vim under the Vim license. Both are in LICENSE.txt beside this notice, with
+the list of the libraries it is built with. NEO's MIT license does not
+replace any of them.
+
+Two of those libraries are under the GNU Lesser General Public License:
+xdiff (2.1 or later) and unibilium (3). LGPL-3.0.txt and GPL-3.0.txt beside
+this notice are its text. Neovim is not part of NEO's own code: it runs in a
+process of its own, from files that stand by themselves in the installed app
+(app.asar.unpacked/vim/nvim), so another build of Neovim, with other versions
+of these libraries, can be put in their place.
+
+Source
+
+Neovim, at commit 16d7f0183c8213197910de9c444f7e918d30cf30:
+  https://github.com/neovim/neovim/tree/v0.13.0
+Its build.zig and build.zig.zon there name the exact source of every library
+it is built with.

@@ -10,19 +10,21 @@ const path = require('node:path');
 const { test } = require('node:test');
 
 const root = path.join(__dirname, '..');
-const app = require('./app-files').appSource();
+const { APP_FILES, POCKET_FILES } = require('./app-files');
 const ids = (html) => new Set([...html.matchAll(/id="([\w-]+)"/g)].map((m) => m[1]));
-const wanted = new Set([
-  ...[...app.matchAll(/\$\('#([\w-]+)'\)/g)].map((m) => m[1]),
-  ...[...app.matchAll(/getElementById\('([\w-]+)'\)/g)].map((m) => m[1])
-]);
-const made = new Set([
-  ...[...app.matchAll(/\.id = '([\w-]+)'/g)].map((m) => m[1]),
-  ...ids(app)
-]);
 
-for (const page of ['index.html', 'pocket/www/index.html']) {
+for (const [page, files] of [['index.html', APP_FILES], ['pocket/www/index.html', POCKET_FILES]]) {
   test(`every element app.js finds by id is on ${page}`, () => {
+    // (Pocket's vim keys are a file of its own, beside its page)
+    const app = files.map((f) => fs.readFileSync(path.join(root, f.startsWith('app/') ? '' : 'pocket/www', f), 'utf8')).join('\n');
+    const wanted = new Set([
+      ...[...app.matchAll(/\$\('#([\w-]+)'\)/g)].map((m) => m[1]),
+      ...[...app.matchAll(/getElementById\('([\w-]+)'\)/g)].map((m) => m[1])
+    ]);
+    const made = new Set([
+      ...[...app.matchAll(/\.id = '([\w-]+)'/g)].map((m) => m[1]),
+      ...ids(app)
+    ]);
     const have = ids(fs.readFileSync(path.join(root, page), 'utf8'));
     assert.deepEqual([...wanted].filter((id) => !have.has(id) && !made.has(id)), []);
   });

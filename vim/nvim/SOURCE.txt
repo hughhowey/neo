@@ -1,0 +1,12 @@
+Neovim 0.13.0, the Neovim project's own WebAssembly build, unchanged.
+
+From:     https://github.com/neovim/neovim/releases/download/v0.13.0/nvim-wasm-emscripten.zip
+SHA-256:  dfd12e267efd4b705df7e1424b6061638067bb501f733844c2d3cfbacdef2803
+
+Unpacked here by scripts/fetch-neovim.js, which wrote this file too.
+Licenses: licenses/neovim
+
+SHA-256 of each file:
+81d75af360c51debd34c9814ded671e7cbbac75f1ebfce4cd991dda794e2471b  nvim.js
+ac294f4357d7322d18e52c93895606e7db16dd244ef14cb0e5adae4040dbda8e  nvim.wasm
+0da14eb169654909a64c3fd349242eb4916201a6234b55e6fb4aca3b3d296c12  nvim.data
