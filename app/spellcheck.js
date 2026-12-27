@@ -773,6 +773,95 @@ function statsChartSvg() {
   </div>`;
 }
 
+// ---- the year grid: a square for each writing day ----
+const YEAR_WEEKS = 53;
+function dayLevel(words, goal, best) {
+  if (!(words > 0)) return 0;
+  if (goal > 0) return words >= goal ? 4 : 1 + Math.floor(words / goal * 3);
+  return Math.max(1, Math.ceil(words / best * 4));
+}
+// the grid's days, oldest first: from the Sunday 52 weeks back to `today`
+// (a writing day, 'YYYY-MM-DD'), so each column is a week
+function yearDays(today) {
+  const [y, m, d] = today.split('-').map(Number);
+  const at = new Date(y, m - 1, d, 12);
+  const count = (YEAR_WEEKS - 1) * 7 + at.getDay() + 1;
+  return Array.from({ length: count }, (_, i) => {
+    const date = new Date(y, m - 1, d - (count - 1 - i), 12);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return { date, key };
+  });
+}
+// ---- end of the year grid rules ----
+
+function yearGridHtml() {
+  const counts = book.dailyCounts || {};
+  const goal = library.dailyGoal || 0;
+  const locale = NeoI18n.getLocale();
+  const monthName = new Intl.DateTimeFormat(locale, { month: 'short' });
+  const dayName = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+  const days = yearDays(todayStr()).map((day) => ({ ...day, words: dayWords(counts[day.key]) }));
+  const best = Math.max(1, ...days.map((day) => day.words));
+  // a month is named over the week that holds its 1st, where there's room
+  const months = Array.from({ length: YEAR_WEEKS }, (_, week) => {
+    const first = week < YEAR_WEEKS - 2 && days.slice(week * 7, week * 7 + 7).find((day) => day.date.getDate() === 1);
+    return `<span>${first ? escHtml(monthName.format(first.date)) : ''}</span>`;
+  }).join('');
+  const squares = days.map((day, i) => {
+    const n = day.words; // a number, so t() can say “1 word”
+    const label = `${dayName.format(day.date)} · ${byChars() ? t('{n} characters', { n }) : t('{n} words', { n })}`;
+    return `<button type="button" tabindex="${i === days.length - 1 ? 0 : -1}" data-level="${dayLevel(day.words, goal, best)}" aria-label="${escHtml(label).replace(/"/g, '&quot;')}"></button>`;
+  }).join('');
+  return `<div class="year-grid">
+    <div class="yg-view">
+      <div class="yg-months" aria-hidden="true">${months}</div>
+      <div class="yg-squares" role="group" aria-label="${escHtml(t('Each day of writing over the last year')).replace(/"/g, '&quot;')}">${squares}</div>
+    </div>
+    <div class="yg-legend" aria-hidden="true">${t('Less')}<i></i><i data-level="1"></i><i data-level="2"></i><i data-level="3"></i><i data-level="4"></i>${t('More')}</div>
+  </div>`;
+}
+
+// Hover or focus names a day; arrows walk the grid (one Tab stop). The label
+// hangs on the backdrop, which the interface zoom leaves alone, so it lands
+// where the square is.
+function wireYearGrid(bd) {
+  const view = bd.querySelector('.yg-view');
+  const grid = bd.querySelector('.yg-squares');
+  const days = [...grid.children];
+  const tip = document.createElement('div');
+  tip.className = 'yg-tip';
+  tip.setAttribute('aria-hidden', 'true');
+  tip.hidden = true;
+  bd.appendChild(tip);
+  const hide = () => { tip.hidden = true; };
+  const show = (day) => {
+    tip.textContent = day.getAttribute('aria-label');
+    tip.hidden = false;
+    const box = day.getBoundingClientRect();
+    const x = box.left + (box.width - tip.offsetWidth) / 2;
+    tip.style.left = Math.max(6, Math.min(innerWidth - tip.offsetWidth - 6, x)) + 'px';
+    tip.style.top = (box.top > 42 ? box.top - tip.offsetHeight - 7 : box.bottom + 7) + 'px';
+  };
+  view.scrollLeft = view.scrollWidth; // a narrow window opens on today
+  grid.onpointerover = (e) => { if (e.target !== grid) show(e.target); };
+  grid.onpointerleave = hide;
+  grid.onfocusin = (e) => {
+    grid.querySelector('[tabindex="0"]').tabIndex = -1;
+    e.target.tabIndex = 0;
+    show(e.target);
+  };
+  grid.onfocusout = hide;
+  view.onscroll = hide;
+  bd.querySelector('.modal').addEventListener('scroll', hide);
+  grid.onkeydown = (e) => {
+    const i = days.indexOf(e.target);
+    const to = { ArrowLeft: i - 7, ArrowRight: i + 7, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: days.length - 1 };
+    if (!Object.hasOwn(to, e.key)) return;
+    e.preventDefault();
+    if (days[to[e.key]]) days[to[e.key]].focus();
+  };
+}
+
 /* ================================================================== */
 /*  COVER ART SETTINGS (File → Cover Art…)                             */
 /* ================================================================== */
@@ -898,7 +987,7 @@ function openStats() {
   const bd = document.createElement('div');
   bd.className = 'modal-backdrop';
   bd.innerHTML = `
-    <div class="modal" style="width:${hasBook ? 580 : 380}px">
+    <div class="modal" style="width:${hasBook ? 620 : 380}px">
       <h2 style="font-size:17px">${hasBook ? t('{title} — progress', { title: escHtml(shownTitle(book.title)) }) : t('Goals')}</h2>
       ${hasBook ? `
       <div class="stats-nums">
@@ -906,7 +995,8 @@ function openStats() {
         <div><div class="big">${fmtNum(wordsToday)}</div><div class="lbl">${t('today')}</div></div>
         <div><div class="big">${book.wordGoal ? Math.min(100, Math.round(total / book.wordGoal * 100)) + '%' : '—'}</div><div class="lbl">${t('of book goal')}</div></div>
       </div>
-      ${statsChartSvg()}` : ''}
+      ${statsChartSvg()}
+      ${yearGridHtml()}` : ''}
       <div class="stats-row stats-goals" style="margin-top:${hasBook ? 18 : 6}px">
         <label>${t('Daily goal')} <input id="st-daily" type="number" min="0" value="${library.dailyGoal || ''}" placeholder="${byChars() ? 2000 : 500}"/></label>
         ${hasBook ? `<label>${t('Book goal')} <input id="st-book" type="number" min="0" value="${book.wordGoal || ''}" placeholder="${byChars() ? 100000 : 80000}"/></label>` : ''}
@@ -947,6 +1037,7 @@ function openStats() {
   bd.focus();
   bd.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
   if (hasBook) {
+    wireYearGrid(bd);
     bd.querySelector('#st-sprint-btn').onclick = () => {
       if (sprint && !sprint.done) {
         const got = bookWordCount() - sprint.startCount;

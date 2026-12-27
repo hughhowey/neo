@@ -1602,6 +1602,35 @@ body.carrying, body.carrying * { cursor: grabbing !important; } /* words on thei
   #stats-chart { box-sizing: border-box; max-width: 100%; height: auto; display: block; }
 }
 
+/* the progress dialog's year of writing days (app/spellcheck.js) */
+.year-grid { --yg-size: 8px; --yg-gap: 2px; margin-top: 18px; }
+.yg-view { overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.yg-months, .yg-squares {
+  display: grid; grid-auto-flow: column; grid-auto-columns: var(--yg-size);
+  gap: var(--yg-gap); width: max-content; margin: 0 auto;
+}
+.yg-months { margin-bottom: 5px; white-space: nowrap; font-size: 10px; color: var(--muted); }
+.yg-squares { grid-template-rows: repeat(7, var(--yg-size)); }
+.yg-squares button, .yg-legend i {
+  display: block; width: var(--yg-size); height: var(--yg-size); padding: 0; border: 0; border-radius: 2px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.yg-squares button { color: inherit; cursor: default; }
+.year-grid [data-level="1"] { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.year-grid [data-level="2"] { background: color-mix(in srgb, var(--accent) 52%, transparent); }
+.year-grid [data-level="3"] { background: color-mix(in srgb, var(--accent) 75%, transparent); }
+.year-grid [data-level="4"] { background: var(--accent); }
+.yg-squares button:is(:hover, :focus-visible) { outline: 1px solid currentColor; outline-offset: -1px; }
+.yg-legend { display: flex; justify-content: flex-end; align-items: center; gap: var(--yg-gap); margin-top: 4px; font-size: 11px; color: var(--muted); }
+.yg-legend i:first-of-type { margin-left: 4px; }
+.yg-legend i:last-of-type { margin-right: 4px; }
+.yg-tip {
+  position: fixed; z-index: 1000; pointer-events: none; white-space: nowrap;
+  background: #eee; color: #111; border-radius: 7px; padding: 6px 10px;
+  font-size: 12px; box-shadow: 0 2px 8px #0003;
+}
+@media (pointer: coarse) { .year-grid { --yg-size: 16px; --yg-gap: 3px; } }
+
 /* --- Keyboard shortcut reference --- */
 .shortcuts-modal {
   width: min(920px, calc(100vw - 48px)); height: min(720px, calc(100vh - 80px));
