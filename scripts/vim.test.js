@@ -45,7 +45,10 @@ async function page(files, lines, opts = {}) {
       setImmediate(() => port.emit('message', { answer: m.ask.id, value }));
     }
     if (m.state) p.state = m.state;
-    for (const [, a, b, now] of m.changes || (m.state && m.state.changes) || []) p.lines.splice(a, b - a, ...now);
+    for (const [, a, b, now, , starts] of m.changes || (m.state && m.state.changes) || []) {
+      p.lines.splice(a, b - a, ...now);
+      p.starts = starts;
+    }
     if (m.seq) waiting.get(m.seq)(m);
   };
   const served = serve(port, { home: homeWith(files), env: {}, ...opts });
@@ -205,6 +208,65 @@ describe('vim on a page', () => {
     await p.send('dj');
     assert.equal(p.lines.length, 38);
     assert.equal(p.asked.length, 1);
+  });
+  test('a keyboard layout moves the screen motions too, without recursive swaps', async () => {
+    const rc = ['s j', 'r k', 'T H', 'N L', 'j s', 'k r', 'H N', 'L T'].map((pair) => 'noremap ' + pair).join('\n');
+    const q = await page({ '.vimrc': rc }, chapter());
+    for (const key of ['s', 'r', 'T', 'N', 'vs', 'r', '<Esc>']) await q.send(key);
+    assert.deepEqual(q.asked.map((a) => a.what.kind), ['down', 'up', 'top', 'bottom', 'down', 'up']);
+    assert.equal((await q.send('gg2s')).line, 2);
+    await q.send('ds');
+    assert.equal(q.lines.length, 38);
+    assert.equal(q.asked.length, 6);
+    assert.equal((await q.send('j')).mode, 'i');
+    await q.send('<Esc>kX');
+    assert.match(q.lines[2], /^X/);
+    q.stop();
+  });
+  test('chapter marks stay out of the words and follow the edit inside a command', async () => {
+    const lines = ['One', 'Two', 'Three', 'Four'];
+    const q = await page({}, lines);
+    await q.send('', ['open', 'book/one', '', lines, 0, 0, false, false, true, [0, 2]]);
+    for (const [keys, boundary] of [
+      ['2Goextra<Esc>', 3], ['3GOextra<Esc>', 2],
+      [':g/^Three/normal! Oextra<CR>', 2], [':2normal! oextra<CR>', 3],
+      ['yy:2put<CR>', 3], ['yy:3put!<CR>', 2],
+      ['2G:t.<CR>', 3], [':2t2<CR>', 3], [':1,2copy2<CR>', 4],
+      [':g/Two/t.<CR>', 3], [':g#Two#copy .<CR>', 3],
+      ['2GJ', 2], [':sort<CR>', 2], [':2m4<CR>', 1], [':3m1<CR>', 3],
+      ['ggdG', 1], ['2dd', 0], ['3GdG', 2]
+    ]) {
+      await q.send('gg' + keys);
+      assert.deepEqual(q.starts, [0, boundary], keys);
+      await q.send('u');
+      assert.deepEqual(q.starts, [0, 2], keys + ' undone');
+      assert.deepEqual(q.lines, lines);
+      await q.send('<C-r>');
+      assert.deepEqual(q.starts, [0, boundary], keys + ' redone');
+      await q.send('u');
+    }
+    q.stop();
+  });
+  test('moving any range across three chapters leaves their marks in order', async () => {
+    const lines = ['a', 'b', 'c', 'd', 'e', 'f'];
+    const q = await page({}, lines);
+    await q.send('', ['open', 'book/one', '', lines, 0, 0, false, false, true, [0, 2, 4]]);
+    for (let a = 1; a <= 6; a++) {
+      for (let b = a; b <= 6; b++) {
+        for (let to = 0; to <= 6; to++) {
+          if (to >= a - 1 && to <= b) continue;
+          const keys = `:${a},${b}m${to}<CR>`;
+          await q.send(keys);
+          const [first, second, third] = q.starts;
+          assert.ok(first === 0 && first <= second && second <= third && third <= 6, keys);
+          if (a === 2 && b === 3 && to === 6) assert.deepEqual(q.starts, [0, 1, 2]);
+          await q.send('u');
+          assert.deepEqual(q.starts, [0, 2, 4]);
+          assert.deepEqual(q.lines, lines);
+        }
+      }
+    }
+    q.stop();
   });
   check('columns count as JavaScript does', async () => {
     p.lines[0] = '🙂 café “x”';

@@ -31,6 +31,7 @@ const vim = {
   held: [], // what waits for its answer, in turn: keys ({ k, e }), pages to go to ({ open, key, rest }), and a page's end ({ go })
   base: null, // the page's lines when it was last sent something
   placed: '', // the selection as Neovim put it
+  clip: null, // highlighted ranges outside Chromium's native selection
   stood: '', // and as it was when Neovim was last sent something
   pointed: false, // the writer has clicked since
   insert: { maps: [], words: [], wait: 1000 }, // the vimrc's keys while writing
@@ -42,9 +43,12 @@ const vim = {
 };
 const vimPages = new Map(); // page → its lines as Neovim has them
 const vimEdits = new Map(); // page → what Neovim has done to it since the page was last brought up to date (vimChanged)
-const vimStale = new Set(); // other chapters NEO has changed since Neovim last heard
+const vimBookKey = () => book ? book.id + '/manuscript' : '';
+const vimVacant = new WeakSet(); // a caret holder in a chapter with no remaining Vim lines
+let vimBookStarts = []; // chapter extmarks in the manuscript buffer, in book order
+let vimOrder = '';
 const vimEditor = (el) => (el && el.closest && el.closest('.chapter-body, #aux-editor')) || null;
-const vimKeyOf = (ed) => (ed.id === 'aux-editor' ? `${ed.dataset.book}/${ed.dataset.kind}` : book ? `${book.id}/${ed.closest('.chapter').dataset.id}` : '');
+const vimKeyOf = (ed) => (ed.id === 'aux-editor' ? `${ed.dataset.book}/${ed.dataset.kind}` : vimBookKey());
 // (the notes are one element for every page of them)
 const vimOnPage = () => !!vim.key && !!vim.ed && vim.ed.isConnected && vimKeyOf(vim.ed) === vim.key;
 const vimBusy = () => vim.sent !== vim.done;
@@ -72,7 +76,13 @@ function vimForget() {
   vimPages.clear();
   vimPast.clear();
   vimEdits.clear();
-  vimStale.clear();
+  vimBookStarts = [];
+  vimOrder = '';
+  vimWatcher.disconnect();
+  vimWatcher.rows = vimWatcher.bodies = null;
+  vimCut.length = 0;
+  vimKeptBits.clear();
+  vimWatcher.lines = null;
   vimPaintMarks(null);
   for (const h of ends) h.go();
 }
@@ -134,43 +144,59 @@ const vimText = (p) => (p.classList.contains('ghost') ? '' : vimPieces(p).map((x
 // The page's lines, read again only when something on it has changed, and
 // each paragraph's HTML, kept until that paragraph has
 let vimSet = new WeakMap(); // paragraph → its HTML
+let vimWords = new WeakMap(); // and its words, so typing doesn't reread the book
 const vimWatcher = new MutationObserver((records) => vimNotice(records));
 function vimNotice(records) {
   for (const { type, target, attributeName } of records) {
     if (attributeName === 'data-walk') continue; // (where the caret is: the screen's)
     if (type !== 'attributes' || attributeName === 'class' || vimIsMark(target)) vimWatcher.stale = true;
     vimWatcher.touched = true;
-    for (let el = target; el && el !== vim.ed; el = el.parentNode) vimSet.delete(el);
+    for (let el = target; el && el !== vim.ed && el.id !== 'chapters'; el = el.parentNode) {
+      vimSet.delete(el);
+      vimWords.delete(el);
+    }
   }
+}
+// One manuscript buffer in reading order. A title, the generated contents
+// and the read-only snapshot aren't part of the text. Keep the DOM nodes so
+// a motion or a search result can go straight to its paragraph.
+function vimLayout(ed) {
+  const bodies = ed ? [ed] : [...document.querySelectorAll('#chapters .chapter-body[contenteditable="true"]')];
+  const rows = [];
+  const starts = [];
+  for (const body of bodies) {
+    starts.push(rows.length);
+    const ps = vimParas(body);
+    if (ps.length === 1 && vimVacant.has(ps[0]) && !vimText(ps[0])) continue;
+    rows.push(...ps);
+  }
+  return { rows, bodies, starts };
 }
 function vimLines() {
   vimNotice(vimWatcher.takeRecords());
   if (vimWatcher.stale || !vimWatcher.lines) {
-    const lines = vimParas(vim.ed).map(vimText);
+    Object.assign(vimWatcher, vimLayout(vim.ed.id === 'aux-editor' ? vim.ed : null));
+    const lines = vimWatcher.rows.map((p) => {
+      if (!vimWords.has(p)) vimWords.set(p, vimText(p));
+      return vimWords.get(p);
+    });
     vimWatcher.lines = lines.length ? lines : [''];
     vimWatcher.stale = false;
   }
   return vimWatcher.lines;
 }
-// the other chapters, which Neovim may have too (:bufdo)
-const vimBody = (key) => document.querySelector(`.chapter[data-id="${CSS.escape(key.split('/')[1])}"] .chapter-body`);
-const vimElsewhere = new MutationObserver((records) => vimNoticeElsewhere(records));
-function vimNoticeElsewhere(records) {
-  for (const { target } of records) {
-    const el = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
-    const chapter = el && el.closest('.chapter');
-    if (!chapter) for (const key of vimPages.keys()) vimStale.add(key);
-    else if (book && !(vim.ed && chapter.contains(vim.ed))) vimStale.add(`${book.id}/${chapter.dataset.id}`);
-  }
+function vimRows() {
+  vimLines();
+  return vimWatcher.rows;
 }
-vimElsewhere.observe($('#chapters'), { childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-note'], subtree: true });
 function vimWatch(ed) {
   vim.ed = ed;
   vimWatcher.disconnect();
-  vimWatcher.observe(ed, { childList: true, characterData: true, attributes: true, subtree: true });
+  vimWatcher.observe(ed.id === 'aux-editor' ? ed : $('#chapters'), { childList: true, characterData: true, attributes: true, subtree: true });
   vimWatcher.stale = true;
   vimWatcher.touched = true;
   vimSet = new WeakMap();
+  vimWords = new WeakMap();
 }
 
 // the place in the page of a column: on the letter there, or after the one before it
@@ -191,13 +217,19 @@ function vimPoint(p, col, on) {
 }
 // and the line and column of a place in the page
 function vimPlaceOf(node, offset) {
-  const paras = vimParas(vim.ed);
+  const paras = vimRows();
   if (node === vim.ed) {
     const el = vim.ed.children[offset];
     const i = el ? paras.findIndex((p) => p === el || el.contains(p)) : -1;
+    if (i < 0 && vim.ed.lastElementChild) {
+      const last = paras.findLastIndex((p) => vim.ed.contains(p));
+      if (last >= 0) return [last, vimText(paras[last]).length];
+    }
     return i >= 0 ? [i, 0] : [Math.max(0, paras.length - 1), paras.length ? vimText(paras[paras.length - 1]).length : 0];
   }
-  const line = paras.findIndex((p) => p.contains(node));
+  const p = (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest('p, li');
+  let line = p ? paras.indexOf(p) : -1;
+  if (line < 0) line = paras.findIndex((el) => el.contains(node));
   if (line < 0 || paras[line].classList.contains('ghost')) return [Math.max(0, line), 0];
   const here = document.createRange();
   here.setStart(node, offset);
@@ -426,6 +458,14 @@ function vimCatchUp(away) {
   const moved = sel && String(sel) !== vim.placed;
   const caret = sel ? sel.slice(2) : vim.at || [0, 0];
   const runs = vimDiff(was, now);
+  if (vim.key === vimBookKey() && (vimNewOrder(vimWatcher.bodies) ||
+    (!runs.length && vimDiff(vimBookStarts, vimWatcher.starts).length))) {
+    vimBookStarts = vimWatcher.starts;
+    vimPages.set(vim.key, [...now]);
+    vimEdits.delete(vim.key);
+    vim.change = null;
+    return [['open', vim.key, '', [...now], ...caret, vimWriting(), false, true, vimBookStarts]];
+  }
   if (!runs.length) vimRemember();
   vimEdits.delete(vim.key);
   if (vimWriting()) {
@@ -436,36 +476,45 @@ function vimCatchUp(away) {
     if (moved || runs.length) calls.push(['write', ...caret]);
     return calls;
   }
-  if (runs.length) calls.push([...vimTell(runs, now), ...caret]);
+  if (runs.length) calls.push(vimTell(runs, now, caret));
   if (moved && String(sel.slice(0, 2)) !== String(caret)) calls.push(['select', ...sel]);
   else if (moved || (runs.length && vim.mode !== 'n')) calls.push(['cursor', ...caret]);
   return calls;
 }
-function vimTell(runs, now) {
+function vimTell(runs, now, caret = [null, null]) {
   const first = runs[0][0];
   const [, last, , end] = runs[runs.length - 1];
   const count = vimPages.get(vim.key).length;
   vimPages.set(vim.key, [...now]);
   vim.change = null;
-  return ['lines', count, first, last, now.slice(runs[0][2], end)];
+  if (vim.key === vimBookKey()) vimBookStarts = vimWatcher.starts;
+  return ['lines', count, first, last, now.slice(runs[0][2], end), ...caret, vimWatcher.starts];
 }
-// the chapters NEO has changed meanwhile, for Neovim to have them right too
+// A structural change (e.g. reordering two identical chapters) invalidates
+// the old undo coordinates even if the words haven't changed.
+function vimNewOrder(bodies) {
+  const order = JSON.stringify(bodies.map((b) => b.closest('.chapter').dataset.id));
+  if (order === vimOrder) return false;
+  vimOrder = order;
+  return true;
+}
+// While in Notes, :bufdo can still change the manuscript.
+const vimElsewhere = new MutationObserver(() => { vimElsewhere.stale = true; });
+vimElsewhere.observe($('#chapters'), { childList: true, characterData: true, attributes: true, attributeFilter: ['class', 'data-note'], subtree: true });
 function vimRefresh() {
-  const calls = [];
-  vimNoticeElsewhere(vimElsewhere.takeRecords());
-  for (const key of vimStale) {
-    const was = vimPages.get(key);
-    if (!was || key === vim.key || !book || !key.startsWith(book.id + '/') || vimAlone.has(key)) continue;
-    const body = vimBody(key);
-    const paras = body ? vimParas(body).map(vimText) : null;
-    const now = paras && !paras.length ? [''] : paras;
-    if (now && !vimDiff(was, now).length) continue;
-    if (now) vimPages.set(key, now); else { vimPages.delete(key); vimPast.delete(key); }
-    vimEdits.delete(key);
-    calls.push(['refresh', key, now && [...now]]);
-  }
-  vimStale.clear();
-  return calls;
+  const key = vimBookKey();
+  const was = vimPages.get(key);
+  if (!was || vim.key === key || !(vimElsewhere.takeRecords().length || vimElsewhere.stale)) return [];
+  vimElsewhere.stale = false;
+  const { rows, bodies, starts } = vimLayout();
+  const now = rows.map(vimText);
+  if (!now.length) return [];
+  const reset = vimNewOrder(bodies);
+  if (!reset && !vimDiff(was, now).length && !vimDiff(vimBookStarts, starts).length) return [];
+  vimBookStarts = starts;
+  vimPages.set(key, [...now]);
+  vimEdits.delete(key);
+  return [['refresh', key, now, reset, starts]];
 }
 function vimSend(calls, keys = '') {
   if (!vimBusy()) {
@@ -482,7 +531,6 @@ function vimStands() {
 // Neovim on another page, or on this one again. While it has something to do
 // yet, the page waits its turn among the keys typed: those before it are done
 // where they were typed, and nothing of one page is under way on the next
-const vimAlone = new Set(); // the pages that aren't chapters: out of sight, they aren't there to change
 function vimOpen(ed, rest = false) {
   if (!book) return; // (just closed)
   // words set straight on the notes, with no paragraph round them
@@ -492,9 +540,9 @@ function vimOpen(ed, rest = false) {
   // (one passed through before anything was typed there)
   while (vim.held.length && vim.held[vim.held.length - 1].open) rest = vim.held.pop().rest || rest;
   const next = vimNext();
-  if (!rest && key === (next ? next.key : vim.key)) {
-    if (next) next.open = ed;
-    else { if (ed !== vim.ed) vimWatch(ed); vimPointed(); }
+  if (vimVacant.delete(ed.firstElementChild)) vimWatcher.stale = true;
+  if (!rest && key === (next ? next.key : vim.key) && ed === (next ? next.open : vim.ed)) {
+    if (!next) vimPointed();
   } else if (vimBusy()) {
     vimHold({ open: ed, key, rest });
     vimRelease();
@@ -505,16 +553,16 @@ function vimOpenNow(ed, key, rest) {
   if (ed !== vim.ed) vimWatch(ed);
   const writing = !rest && vimWriting();
   const now = vimLines();
-  if (vim.key !== key) vimStale.add(vim.key); // (what was written there last, Neovim may not have)
+  if (vim.key !== key) vimElsewhere.stale = true;
   vim.key = key;
   vim.change = null;
   for (const map of [vimPages, vimPast, vimEdits]) for (const other of [...map.keys()]) if (!other.startsWith(key.split('/')[0] + '/')) map.delete(other);
   vimPages.set(key, [...now]);
   vimEdits.delete(key);
-  if (ed.id === 'aux-editor') vimAlone.add(key);
+  const notes = ed.id === 'aux-editor';
   const [l, c] = (vimSelection() || [0, 0, 0, 0]).slice(2);
-  const title = (book.chapterTitles || {})[key.split('/')[1]] || '';
-  vimSend([['open', key, title, [...now], l, c, writing, ed.id === 'aux-editor']]);
+  if (!notes) vimBookStarts = vimWatcher.starts;
+  vimSend([['open', key, '', [...now], l, c, writing, notes, !notes && vimNewOrder(vimWatcher.bodies), vimWatcher.starts]]);
 }
 function vimWrap(ed) {
   const s = window.getSelection();
@@ -582,7 +630,7 @@ function vimRemember() {
   const was = past.get(vim.change);
   if (was && !vimWatcher.touched) return;
   vimWatcher.touched = false;
-  const htmls = vimParas(vim.ed).map(vimLineHtml);
+  const htmls = vimRows().map(vimLineHtml);
   if (vim.rested === vim.change) vimRestyled();
   vim.rested = vim.change;
   past.delete(vim.change);
@@ -601,7 +649,7 @@ function vimRestyled() {
   const was = past && past.get(vim.rested);
   if (!was) return;
   const texts = vimLines();
-  const paras = vimParas(vim.ed);
+  const paras = vimRows();
   if (vimPair(was.texts, texts).some((k, i) => k >= 0 && texts[i] && texts[i] === was.texts[k] && was.htmls[k] !== vimLineHtml(paras[i]))) past.clear();
 }
 // how each line of a text undo has been at was set: null for what isn't known
@@ -619,11 +667,15 @@ function vimAsItWas(want) {
   return (i) => (from[i] >= 0 && near.texts[from[i]] === want[i] ? near.htmls[from[i]] : null) || null;
 }
 function vimChanged(changes) {
-  for (const [key, first, last, lines, edits] of changes) {
+  for (const [key, first, last, lines, edits, starts] of changes) {
     const page = vimPages.get(key);
     if (!page) continue;
     if (!vimEdits.has(key)) vimEdits.set(key, vimTrack([...page]));
     const track = vimEdits.get(key);
+    if (starts && key === vimBookKey()) {
+      vimBookStarts = starts;
+      track.starts = starts;
+    }
     if (track.lines && !(edits && edits.every((e) => vimFollow(track, e)))) track.lines = null;
     page.splice(first, last - first, ...lines);
   }
@@ -631,7 +683,7 @@ function vimChanged(changes) {
 // what vim has just copied, or is about to cut, as it's set on the page
 function vimYanked([key, line, col, texts, kind]) {
   if (key !== vim.key || !vimOnPage()) return;
-  const paras = vimParas(vim.ed);
+  const paras = vimRows();
   const track = vimEdits.get(key);
   const para = (i) => paras[track ? track.lines && track.lines[line + i] && track.lines[line + i].id : line + i];
   const whole = (p, text) => (p && vimText(p) === text ? vimLineHtml(p) : null);
@@ -656,9 +708,9 @@ function vimAlike(a, b) {
   return (n + m) * 2 >= Math.max(a.length, b.length);
 }
 // What each line will be, or null when nothing on the page changes
-function vimPlan(have, want) {
-  const track = vimEdits.get(vim.key);
-  vimEdits.delete(vim.key);
+function vimPlan(have, want, key) {
+  const track = vimEdits.get(key);
+  vimEdits.delete(key);
   if (!track && !vimDiff(have, want).length) return null;
   const on = track && track.lines && !vimDiff(track.was, have.length ? have : ['']).length;
   const lines = (on && vimFollowed(track, want)) || vimGuess(have, want);
@@ -676,9 +728,9 @@ function vimPlan(have, want) {
   });
   return have.length === want.length && lines.every((x, i) => x.id === i && have[i] === want[i]) ? null : lines;
 }
-function vimPaint(ed, have, want, plan) {
-  const paras = vimParas(ed);
-  const asItWas = vimAsItWas(want);
+function vimPaint(layout, have, want, plan, starts, away) {
+  const { rows: paras, bodies } = layout;
+  const asItWas = away ? () => null : vimAsItWas(want);
 
   // first how each will be set, while the page still stands as it was
   const standing = new Map(have.map((text, i) => [text, i]));
@@ -713,31 +765,56 @@ function vimPaint(ed, have, want, plan) {
 
   const stays = new Set(plan.map((x) => x.id));
   paras.forEach((p, i) => { if (!stays.has(i)) p.remove(); });
-  const rest = paras.filter((_, i) => stays.has(i));
-  let next = 0; // the first of `rest` still to come
-  const placed = new Set();
-  let last = null;
-  want.forEach((text, i) => {
-    const { id, spans } = plan[i];
-    const p = id >= 0 ? paras[id] : null;
-    while (next < rest.length && placed.has(rest[next])) next++;
-    const inPlace = p && rest[next] === p;
-    if (p && !inPlace && last) last.after(p); else if (p && !inPlace) rest[next].before(p);
-    if (p) placed.add(p);
-    let el = p;
-    if (html[i]) {
-      el = vimFromHtml(html[i]).firstElementChild || p || document.createElement('p');
-      if (!el.firstChild) el.innerHTML = '<br>';
-    } else if (!p) el = vimNewPara(last, text, spans);
-    else if (have[id] !== text) vimRewrite(p, id, have[id], text, spans);
-    if (p && el !== p) p.replaceWith(el);
-    else if (!p && last) last.after(el);
-    else if (!p && rest[next]) rest[next].before(el);
-    else if (!p) ed.prepend(el);
-    last = el;
-  });
-  if (!ed.firstElementChild) ed.innerHTML = '<p><br></p>';
-  if (ed.querySelector('.ph-mark')) reconcileMarks();
+  // Set each chapter in place. A moved paragraph keeps its own node even
+  // when the destination is a different chapter.
+  const dirty = [];
+  for (const [part, ed] of bodies.entries()) {
+    const start = starts[part];
+    const end = starts[part + 1] ?? want.length;
+    const old = layout.starts[part];
+    const until = layout.starts[part + 1] ?? have.length;
+    if (end - start === until - old && !plan.slice(start, end).some(({ id }, i) =>
+      id !== old + i || html[start + i] || have[id] !== want[start + i])) continue;
+    dirty.push(ed);
+    const rest = paras.slice(old, until).filter((_, i) => stays.has(old + i));
+    if (vimVacant.has(ed.firstElementChild) && !rest.length) ed.firstElementChild.remove();
+    place(ed, rest, start, end);
+  }
+  return dirty;
+  function place(ed, rest, start, end) {
+    let next = 0;
+    const placed = new Set();
+    let last = null;
+    for (let i = start; i < end; i++) {
+      const text = want[i];
+      const { id, spans } = plan[i];
+      const p = id >= 0 ? paras[id] : null;
+      while (next < rest.length && (placed.has(rest[next]) || !ed.contains(rest[next]))) next++;
+      let el = p;
+      if (html[i]) {
+        el = vimFromHtml(html[i]).firstElementChild || p || document.createElement('p');
+        if (!el.firstChild) el.innerHTML = '<br>';
+      } else if (!p) el = vimNewPara(last, text, spans);
+      else if (have[id] !== text) vimRewrite(p, id, have[id], text, spans);
+      if (p && el !== p) p.replaceWith(el);
+      if (!p || rest[next] !== p) {
+        if (last) last.after(el);
+        else if (rest[next]) rest[next].before(el);
+        else ed.prepend(el);
+      }
+      if (p) placed.add(p);
+      last = el;
+    }
+    if (start === end) {
+      // Keep a place to click, without inserting a fake line into Vim's
+      // registers or undo. Don't remove a node on its way to another chapter.
+      const empty = document.createElement('p');
+      empty.innerHTML = '<br>';
+      vimVacant.add(empty);
+      ed.prepend(empty);
+    }
+    if (ed.querySelector('.ph-mark')) reconcileMarks();
+  }
 }
 // a line vim made (o, O, Enter): as Enter in NEO sets one, by the line above
 function vimNewPara(above, text, spans) {
@@ -769,10 +846,21 @@ function vimRewrite(p, id, was, now, spans) {
 function vimSplice(p, start, end, fresh) {
   const text = fresh.map((x) => x.text).join('');
   const took = text.length;
+  // Most substitutions stay within a plain text node. Avoid creating live
+  // ranges for every match in a book, including the text being discarded.
+  if (end > start && !fresh.some((x) => x.html) && !/[\u{100000}-\u{10FFFD}]/u.test(text)) {
+    const [node, at] = vimPoint(p, start, true);
+    if (node.nodeType === Node.TEXT_NODE && node.parentNode === p && at + end - start <= node.length) {
+      node.replaceData(at, end - start, text);
+      return;
+    }
+  }
   if (took) {
     // in the place of letters, set as they were; else as the ones before it
     const [node, at] = vimPoint(p, start, end > start);
-    const bits = fresh.map((x) => x.html || vimAsKept(x.text));
+    // A substitution inherits the style at its destination. An unrelated
+    // earlier cut can have the same spelling as the replacement.
+    const bits = fresh.map((x) => x.html || (start === end && vimAsKept(x.text)));
     const r = document.createRange();
     r.setStart(node, at);
     if (bits.some(Boolean)) {
@@ -843,66 +931,56 @@ function vimTidy(p, text) {
   if (!p.className) p.removeAttribute('class');
 }
 
-// Neovim's lines onto the page, as one edit: saved, counted and taken back
-// by ⌘Z as typing is
-function vimUpdatePage() {
-  const want = vimPages.get(vim.key);
+// Neovim's lines onto the page, as one edit. Changes beyond the focused
+// chapter are one NEO snapshot, even for a command issued from Notes.
+function vimUpdatePage(away = false) {
+  const key = away ? vimBookKey() : vim.key;
+  const want = vimPages.get(key);
   if (!want || !vim.ed.isConnected) return false;
-  const chapter = vim.ed.id !== 'aux-editor';
+  const track = vimEdits.get(key);
+  const layout = away ? vimLayout() : vimWatcher;
+  const have = away ? layout.rows.map(vimText) : vimRows().length ? vimLines() : [];
+  if (away && (!track || vimDiff(have, track.was).length)) {
+    vimElsewhere.stale = true;
+    vimEdits.delete(key);
+    return false;
+  }
+  const chapter = key === vimBookKey();
+  const ed = vim.ed;
+  const plan = vimPlan(have, want, key);
+  if (!plan) return false;
+  // The marks describe the result, even when the page already holds the
+  // first part of a counted insert and only the repeats need painting.
+  const starts = track?.starts ?? layout.starts;
   const typed = document.queryCommandEnabled('undo');
   const caret = chapter ? captureCaret() : null;
-  const have = vimParas(vim.ed).length ? vimLines() : [];
-  const plan = vimPlan(have, want);
-  if (!plan) return false;
   if (chapter) { typedToSteps(); typedPause = true; typedCaret = caret; }
-  vimPaint(vim.ed, have, want, plan);
+  const dirty = vimPaint(layout, have, want, plan, starts, away);
+  if (!dirty.length) return false;
+  const across = chapter && (dirty.length > 1 || dirty[0] !== ed);
+  if (across) {
+    snapshotStructure('vim');
+    for (const body of dirty) syncChapter(body, body.closest('.chapter').dataset.id);
+    sealUndo(undoStack.at(-1));
+    renderAllFootnoteLists();
+  }
   return () => {
-    // the engine's own undo must not play over a page it didn't write
-    // (before the next key at the latest, when the caret is somewhere else by now)
-    if (chapter && (typed || document.activeElement !== vim.ed)) { staleUndo = new Set([...(staleUndo || []), vim.key.split('/')[1]]); resetNativeUndo(); } else if (typed) vimLift(vim.ed);
-    vim.ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    if (chapter && (typed || across || document.activeElement !== ed)) {
+      staleUndo = new Set([...(staleUndo || []), ...dirty.map((b) => b.closest('.chapter').dataset.id)]);
+      resetNativeUndo();
+    } else if (typed) vimLift(ed);
+    if (across) return;
+    ed.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
     if (!chapter) return;
     typedToSteps();
     const steps = undoStack.filter((u) => u.typed);
     if (steps.length > TYPED_STEPS) undoStack.splice(undoStack.indexOf(steps[0]), 1);
   };
 }
-// Other chapters a command has changed (:bufdo): one step for ⌘Z, with what it
-// did to this one
 function vimUpdateOthers() {
-  const jobs = [];
-  for (const [key, { was }] of vimEdits) {
-    const body = key !== vim.key && book && key.startsWith(book.id + '/') && !vimAlone.has(key) && vimBody(key);
-    if (!body) continue;
-    const have = vimParas(body).map(vimText);
-    // (changed by NEO in that very moment: the page is right, and Neovim hears of it)
-    if (vimDiff(have.length ? have : [''], was).length) { vimStale.add(key); vimEdits.delete(key); continue; }
-    jobs.push([key, body, have]);
-  }
-  if (!jobs.length) return;
-  snapshotStructure('vim');
-  // the whole of it is done once this page has followed too: ⌘Z takes it from there
-  const step = undoStack[undoStack.length - 1];
-  queueMicrotask(() => sealUndo(step));
-  const mine = { ed: vim.ed, key: vim.key, now: vim.now, change: vim.change };
-  const set = vimSet;
-  for (const [key, body, have] of jobs) {
-    Object.assign(vim, { ed: body, key, now: null, change: null });
-    vimSet = new WeakMap();
-    try {
-      const want = vimPages.get(key);
-      const plan = vimPlan(have, want);
-      if (plan) vimPaint(body, have, want, plan);
-    } finally {
-      Object.assign(vim, mine);
-      vimSet = set;
-    }
-    const id = key.split('/')[1];
-    staleUndo = new Set([...(staleUndo || []), id]);
-    syncChapter(body, id);
-  }
-  renderAllFootnoteLists();
-  resetNativeUndo();
+  if (vim.key === vimBookKey() || !vimEdits.has(vimBookKey())) return;
+  const finish = vimUpdatePage(true);
+  if (finish) finish();
 }
 // (as resetNativeUndo has it, for the notes)
 function vimLift(ed) {
@@ -951,7 +1029,7 @@ function vimSettle(s) {
   if (here) {
     vimPlace(s);
     if (finish) { finish(); vimPlace(s); }
-    if (finish || was !== s.mode || !vimWriting()) revealCaret(s.from ? vimBox(vimParas(vim.ed)[s.line], s.col) || undefined : undefined);
+    if (finish || was !== s.mode || !vimWriting()) revealCaret(s.from ? vimBox(vimRows()[s.line], s.col) || undefined : undefined);
   } else if (finish) finish();
   vimStands();
   vimRemember();
@@ -959,13 +1037,18 @@ function vimSettle(s) {
   vimPaintMarks(s);
 }
 function vimPlace(s) {
-  const paras = vimParas(vim.ed);
+  const paras = vimRows();
   const p = paras[s.line];
   if (!p) return;
+  const body = vimEditor(p);
+  if (body && body !== vim.ed) {
+    vim.ed = body;
+    body.focus({ preventScroll: true });
+  }
   const sel = window.getSelection();
   const after = (para, col) => { const [ch] = vimText(para).slice(col); return vimPoint(para, col + (ch ? ch.length : 0), false); };
   const from = s.from && !s.block && paras[s.from[0]];
-  if (!from) {
+  if (!from || !vim.ed.contains(from)) {
     const to = vimPoint(p, s.col, !/^[iR]/.test(s.mode));
     if (!sel.isCollapsed || sel.focusNode !== to[0] || sel.focusOffset !== to[1]) sel.collapse(...to);
   } else {
@@ -984,15 +1067,57 @@ function vimPlace(s) {
 // painted over the page, never in it
 function vimPaintMarks(s) {
   if (!window.CSS || !CSS.highlights || !window.Highlight) return;
-  const paras = s && vim.ed ? vimParas(vim.ed) : [];
+  const paras = s && vim.ed ? vimRows() : [];
   const paint = (name, spots) => {
     const ranges = (spots || []).filter(([l, a, b]) => paras[l] && b > a).map(([l, a, b]) => vimRange(paras[l], a, b));
     if (ranges.length) CSS.highlights.set(name, new Highlight(...ranges)); else CSS.highlights.delete(name);
   };
   paint('vim-found', s && s.found);
-  paint('vim-block', s && s.block);
+  // Chromium clips a DOM selection at the edge of a contenteditable.
+  // Keep the caret at the moving end and highlight the range across bodies.
+  let block = s && s.block;
+  if (s && s.from && !block && !vim.ed.contains(paras[s.from[0]])) {
+    const [a, b] = [s.from, [s.line, s.col]].sort((x, y) => x[0] - y[0]);
+    block = [];
+    for (let i = a[0]; i <= b[0]; i++) {
+      const text = vimText(paras[i]);
+      block.push([i, i === a[0] && s.mode !== 'V' ? a[1] : 0,
+        i === b[0] && s.mode !== 'V' ? b[1] + ([...text.slice(b[1])][0] || '').length : text.length]);
+    }
+  }
+  vim.clip = block;
+  paint('vim-block', block);
   paint('vim-cursor', s && s.from ? [[s.line, s.col, s.col + 1]] : null);
 }
+
+// Copy and Cut normally use Chromium's selection. For a selection painted
+// across editors, give the menu the very same ranges as the highlight.
+function vimClipboard(e) {
+  if (!vim.clip?.length || !vimOnPage() || document.activeElement !== vim.ed ||
+    !e.clipboardData || !window.getSelection().isCollapsed || vimBusy() || String(vimSelection()) !== vim.placed) return;
+  const lines = vimLines();
+  if (vimDiff(lines, vim.base).length) return;
+  const plain = [];
+  const html = [];
+  for (const [line, start, end] of vim.clip) {
+    const p = vimWatcher.rows[line];
+    const text = lines[line].slice(start, end);
+    plain.push(text);
+    if (!start && end === lines[line].length && !p.classList.contains('ghost')) html.push(vimLineHtml(p));
+    else html.push('<p>' + (vimBits(p, start, end) || vimToHtml(text) || '<br>') + '</p>');
+  }
+  const text = plain.join('\n').replaceAll(VIM_BREAK, '\n').replace(/[\u{100001}-\u{10FFFD}]/gu, '');
+  e.clipboardData.setData('text/plain', text);
+  e.clipboardData.setData('text/html', html.join(''));
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.type === 'cut') {
+    if (!isScript()) noteCut(text);
+    vimSend([['cut']]);
+  }
+}
+document.addEventListener('copy', vimClipboard, true);
+document.addEventListener('cut', vimClipboard, true);
 
 /* ---- the lines as they stand on the page, which only it knows ---- */
 
@@ -1024,7 +1149,7 @@ function vimRow(p, col) {
 }
 // `rows` lines down (or up), as near to `goal` across as the line allows
 function vimVertical(line, col, rows, goal) {
-  const paras = vimParas(vim.ed);
+  const paras = vimRows();
   let row = vimRow(paras[line], col);
   const step = Math.sign(rows);
   let moved = false;
@@ -1042,8 +1167,8 @@ function vimVertical(line, col, rows, goal) {
   });
   return moved ? [line, row.from + best] : null;
 }
-function vimScreen({ kind, times, line, col, mode }) {
-  const paras = vimParas(vim.ed);
+function vimScreen({ kind, times, line, col }) {
+  const paras = vimRows();
   const p = paras[line];
   if (!p) return null;
   const view = $('#paper-scroll');
@@ -1052,17 +1177,15 @@ function vimScreen({ kind, times, line, col, mode }) {
   const high = view.clientHeight;
   const box = vimBox(p, col);
   const goal = vim.goal && String(vim.goal.at) === String([line, col]) ? vim.goal.x : (box || row.boxes[0]).left + 1;
-  const vertical = (rows, cross) => {
+  const vertical = (rows) => {
     const at = vimVertical(line, col, rows, goal);
     if (at) vim.goal = { at, x: goal };
-    // no line further on this chapter: into the next one
-    else if (cross && mode === 'n') setTimeout(() => vimNextChapter(Math.sign(rows)), 0);
     return at;
   };
-  const page = (share) => { view.scrollTop += share * times * high; return vertical(Math.round(share * times * high / row.high) || Math.sign(share), true); };
+  const page = (share) => { view.scrollTop += share * times * high; return vertical(Math.round(share * times * high / row.high) || Math.sign(share)); };
   switch (kind) {
-    case 'down': return vertical(times, true);
-    case 'up': return vertical(-times, true);
+    case 'down': return vertical(times);
+    case 'up': return vertical(-times);
     case 'halfdown': return page(0.5);
     case 'halfup': return page(-0.5);
     case 'pagedown': return page(0.9);
@@ -1082,23 +1205,6 @@ function vimScreen({ kind, times, line, col, mode }) {
     }
   }
 }
-function vimNextChapter(dir) {
-  if (!book || !vim.ed || vim.ed.id === 'aux-editor') return;
-  const id = book.chapterOrder[book.chapterOrder.indexOf(currentChapterId) + dir];
-  if (!id) return;
-  if (dir > 0) focusChapterStart(id);
-  else {
-    const body = document.querySelector(`.chapter[data-id="${id}"] .chapter-body`);
-    if (!body || !body.isContentEditable) return;
-    body.focus({ preventScroll: true });
-    window.getSelection().selectAllChildren(body);
-    window.getSelection().collapseToEnd();
-    currentChapterId = id;
-    highlightNav();
-  }
-  revealCaret();
-}
-
 /* ---- what Neovim says ---- */
 
 function vimHear(m) {
@@ -1152,7 +1258,7 @@ function vimTold(what, value, times) {
   else if (what === 'quit') { if (book && vim.key.startsWith(book.id + '/')) backToShelf(); } else if (what === 'chapter') { if (document.activeElement === vim.ed) gotoChapter(value); }
   else if (what === 'fresh') vimPast.delete(value); else if (what === 'reopen') vimReopen(); else if (what === 'scroll') {
     const view = $('#paper-scroll');
-    const box = vim.ed && vimBox(vimParas(vim.ed)[vim.at[0]], vim.at[1]);
+    const box = vim.ed && vimBox(vimRows()[vim.at[0]], vim.at[1]);
     if (!box) return;
     const { top, height } = view.getBoundingClientRect();
     if (value === 'up' || value === 'down') view.scrollTop += (value === 'down' ? 1 : -1) * times * box.height * 1.5;
@@ -1225,6 +1331,7 @@ function vimKeyName(e, commands) {
   if ([...k].length !== 1) return '';
   if (e.ctrlKey && !e.altKey) {
     const c = keyLetter(e) || k;
+    if (!IS_MAC && vim.clip && c === 'x') return '';
     return (IS_MAC || VIM_CTRL[vimWriting() ? 'writing' : 'moving'].includes(c)) && /^[a-z[\]\\^]$/.test(c) ? `<C-${c}>` : '';
   }
   return k === '<' ? '<lt>' : k;

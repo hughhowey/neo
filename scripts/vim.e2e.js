@@ -332,32 +332,6 @@ test('a page emptied with Backspace still has a paragraph to write in', async ()
   assert.equal(await html(), '<p>New words</p>');
 });
 
-test('Enter while writing still makes paragraphs, breaks and chapters', async () => {
-  await page('<p>one</p>');
-  const chapters = await js('book.chapterOrder.length');
-  await press('A<CR>', { wait: false });
-  await press('two<CR><CR>', { wait: false });
-  await tick(60);
-  assert.equal((await html()).includes('scene-break'), true);
-  await press('three<Esc>');
-  assert.deepEqual(await lines(), ['one', 'Two', '***', 'Three']);
-  await press('A<CR><CR><CR>', { wait: false });
-  await tick(200);
-  assert.equal(await js('book.chapterOrder.length'), chapters + 1);
-  await press('new<Esc>');
-  assert.deepEqual(await lines(), ['New']);
-  assert.equal(await js(`document.activeElement.closest('.chapter').dataset.id === book.chapterOrder[1]`), true);
-  // back over the edge with k, and on with ]]
-  await press('k');
-  await tick(80);
-  assert.equal(await js('currentChapterId === book.chapterOrder[0]'), true);
-  await press(']]');
-  await tick(400);
-  assert.equal(await js('currentChapterId === book.chapterOrder[1]'), true);
-  await press('[[');
-  await tick(400);
-});
-
 test('what vim wrote is saved to the chapter’s file, with :w', async () => {
   await page('<p>one <em>two</em></p>');
   await press('ccsaved words<Esc>');
@@ -366,7 +340,7 @@ test('what vim wrote is saved to the chapter’s file, with :w', async () => {
   const id = await js('book.id');
   const ch = await js('book.chapterOrder[0]');
   assert.equal(fs.readFileSync(path.join(lib, id, 'chapters', ch + '.html'), 'utf8'), '<p>Saved words</p>');
-  assert.equal(await js(`document.getElementById('word-counter').textContent.includes('3')`), true, await js(`document.getElementById('word-counter').textContent`));
+  assert.equal(await js(`document.getElementById('word-counter').textContent.includes('2')`), true, await js(`document.getElementById('word-counter').textContent`));
 });
 
 test('the clipboard: "+y and "+p', async () => {
@@ -604,39 +578,6 @@ test('keys typed fast behind i move and delete as they do slowly', async () => {
   }
 });
 
-test(':bufdo reaches the other chapters, saved, and ⌘Z takes it back', async () => {
-  const chapters = await js('book.chapterOrder.length');
-  assert.ok(chapters > 1);
-  const other = `document.querySelectorAll('#chapters .chapter-body')[1]`;
-  await page('<p>zero <em>here</em></p>');
-  await js(`(() => { const b = ${other}; b.focus(); getSelection().collapse(b.firstElementChild, 0); })()`);
-  await tick(60);
-  await settled();
-  // changed by NEO since vim last saw it
-  await js(`(() => { const b = ${other}; b.innerHTML = '<p>zero <em>there</em> zero</p>'; syncChapter(b, b.closest('.chapter').dataset.id); ${BODY}.focus(); })()`);
-  await tick(60);
-  await settled();
-  await press(':bufdo %s/zero/one/ge<CR>');
-  assert.equal(await html(), '<p>one <em>here</em></p>');
-  assert.equal(await js(`captureBody(${other})`), '<p>one <em>there</em> one</p>');
-  assert.deepEqual([await onDisk(0), await onDisk(1)], ['<p>one <em>here</em></p>', '<p>one <em>there</em> one</p>']);
-  await editKey(wc, 'z');
-  await tick(150);
-  assert.deepEqual([await html(), await js(`captureBody(${other})`)], ['<p>zero <em>here</em></p>', '<p>zero <em>there</em> zero</p>']);
-  // from the Notes page, the manuscript too; and the Notes page, out of sight, is let be
-  await tab('notes');
-  await press('ccnotes zero<Esc>');
-  await press(':bufdo %s/zero/one/ge<CR>');
-  assert.match((await lines())[0], /one$/);
-  await tab('manuscript');
-  assert.equal(await html(), '<p>one <em>here</em></p>');
-  await press(':bufdo %s/one/two/ge<CR>');
-  assert.equal(await html(), '<p>two <em>here</em></p>');
-  await tab('notes');
-  assert.match((await lines())[0], /one$/);
-  await tab('manuscript');
-});
-
 test('an empty paragraph taken out with Backspace stays out', async () => {
   for (const [content, keys, want] of [
     ['<p><br></p><p>two</p>', 'ji<BS><Esc>', '<p>two</p>'],
@@ -671,6 +612,12 @@ test('of the same words in a row, the ones cut go, with how they’re set', asyn
     await press('u');
     assert.equal(await html(), content);
   }
+});
+
+test('a substitution does not borrow the style of a previous yank', async () => {
+  await page('<p><em>blue</em></p><p>red moon</p>');
+  await press('yiwj:s/red/blue/<CR>');
+  assert.equal(await html(), '<p><em>blue</em></p><p>blue moon</p>');
 });
 
 test('paragraphs with the same words, moved, keep how each is set', async () => {
@@ -958,6 +905,237 @@ test('a big chapter keeps up', async () => {
   }
   console.log('     each key, with this test’s own waiting of 14 ms and more:', slow.join(' '), 'ms');
   assert.ok(slow.sort((a, b) => a - b)[5] < 120, String(slow));
+});
+
+test('Enter while writing still makes paragraphs, breaks and chapters', async () => {
+  await page('<p>one</p>');
+  const chapters = await js('book.chapterOrder.length');
+  await press('A<CR>', { wait: false });
+  await press('two<CR><CR>', { wait: false });
+  await tick(60);
+  assert.equal((await html()).includes('scene-break'), true);
+  await press('three<Esc>');
+  assert.deepEqual(await lines(), ['one', 'Two', '***', 'Three']);
+  await press('A<CR><CR><CR>', { wait: false });
+  await tick(200);
+  assert.equal(await js('book.chapterOrder.length'), chapters + 1);
+  await press('new<Esc>');
+  assert.deepEqual(await lines(), ['New']);
+  assert.equal(await js(`document.activeElement.closest('.chapter').dataset.id === book.chapterOrder[1]`), true);
+  // back over the edge with k, and on with ]]
+  await press('k');
+  await tick(80);
+  assert.equal(await js('currentChapterId === book.chapterOrder[0]'), true);
+  await press(']]');
+  await tick(400);
+  assert.equal(await js('currentChapterId === book.chapterOrder[1]'), true);
+  await press('[[');
+  await tick(400);
+});
+
+// A page fixture for commands whose ranges extend beyond the first chapter.
+const otherBody = `document.querySelectorAll('#chapters .chapter-body')[1]`;
+const both = () => js(`[captureBody(${BODY}), captureBody(${otherBody})]`);
+async function manuscript(first, second) {
+  await js('if (book.chapterOrder.length === 1) { createChapterAt(1); focusChapterStart(book.chapterOrder[0]); } 0');
+  await tick(35);
+  await settled();
+  await js(`(() => { const b = ${otherBody}; b.innerHTML = ${JSON.stringify(second)}; syncChapter(b, b.closest('.chapter').dataset.id); })()`);
+  await page(first);
+}
+
+test('the whole manuscript is searchable, even before visiting the next chapter', async () => {
+  const a = '<p>First</p><p>amber here</p>';
+  const b = '<p><em>amber</em> there</p><p>Last</p>';
+  await manuscript(a, b);
+  await js('startVim()');
+  await until('vim.up && vim.ed && !vimBusy()', 'a fresh manuscript');
+  await press('ggma/amber<CR>');
+  assert.deepEqual(await at(), [1, 0]);
+  await press('n');
+  assert.deepEqual(await at(), [2, 0]);
+  assert.ok(await js('currentChapterId === book.chapterOrder[1]'));
+  assert.equal(await js("CSS.highlights.get('vim-found').size"), 2);
+  await press('N');
+  assert.deepEqual(await at(), [1, 0]);
+  await press('G');
+  assert.deepEqual(await at(), [3, 0]);
+  await press("'a");
+  assert.deepEqual(await at(), [0, 0]);
+  await press('gg?there<CR>');
+  assert.deepEqual(await at(), [2, 6]);
+  await press(':%s/amber/gold/g<CR>:w<CR>');
+  assert.deepEqual([await onDisk(0), await onDisk(1)], [a.replace('amber', 'gold'), b.replace('amber', 'gold')]);
+  await press('u');
+  assert.deepEqual(await both(), [a, b]);
+  await press('<C-r>');
+  assert.deepEqual(await both(), [a.replace('amber', 'gold'), b.replace('amber', 'gold')]);
+  await press('u');
+});
+
+test('chapter edges keep insertions on the originating side and undo restores joins', async () => {
+  const a = '<p>One</p><p>Two</p>';
+  const b = '<p><em>Three</em></p><p>Four</p>';
+  await manuscript(a, b);
+  for (const [keys, expected] of [
+    ['2Goextra<Esc>', [a + '<p>Extra</p>', b]],
+    ['3GOextra<Esc>', [a, '<p>Extra</p>' + b]],
+    ['ggyy2Gp', [a + '<p>One</p>', b]],
+    ['ggyy3GP', [a, '<p>One</p>' + b]],
+    ['gg:g/^Three/normal! Oextra<CR>', [a, '<p>extra</p>' + b]],
+    ['gg:2normal! oextra<CR>', [a + '<p>extra</p>', b]],
+    ['2GJ', ['<p>One</p><p>Two <em>Three</em></p>', '<p>Four</p>']],
+    ['gg:1m$<CR>', ['<p>Two</p>', b + '<p>One</p>']]
+  ]) {
+    await press(keys);
+    assert.deepEqual(await both(), expected, keys);
+    if (keys.includes('normal!')) assert.deepEqual([await onDisk(0), await onDisk(1)], expected);
+    await press('u');
+    assert.deepEqual(await both(), [a, b], keys + ' undone');
+  }
+});
+
+test('counted inserts and Ex copies stay in their chapter on disk and undo', async () => {
+  const a = '<p>One</p><p>Two</p>';
+  const b = '<p>Three</p><p>Four</p>';
+  await manuscript(a, b);
+  for (const [keys, first] of [
+    ['gg3onew<Esc>', '<p>One</p>' + '<p>New</p>'.repeat(3) + '<p>Two</p>'],
+    ['2G3onew<Esc>', a + '<p>New</p>'.repeat(3)],
+    ['gg2ihi<CR>yo<Esc>', '<p>Hi</p><p>YoHi</p><p>YoOne</p><p>Two</p>'],
+    ['gg2Ax<CR>y<Esc>', '<p>Onex</p><p>Yx</p><p>Y</p><p>Two</p>'],
+    ['gg:g/Two/t.<CR>', a + '<p>Two</p>']
+  ]) {
+    await press(keys);
+    assert.deepEqual(await both(), [first, b], keys);
+    assert.deepEqual(await Promise.all([onDisk(0), onDisk(1)]), [first, b], keys);
+    await press('u');
+    assert.deepEqual(await both(), [a, b], keys + ' undone');
+    await press('<C-r>');
+    assert.deepEqual(await both(), [first, b], keys + ' redone');
+    await press('u');
+  }
+});
+
+test('Edit menu Copy and Cut use the highlighted text across chapters', async () => {
+  const kept = clipboard.readText();
+  const a = '<p>One</p><p>T<em>wo</em></p>';
+  const b = '<p>T<strong>hree</strong></p><p>Four</p>';
+  try {
+    await manuscript(a, b);
+    for (const [keys, text, cut] of [
+      ['2GVj', 'Two\nThree', ['<p>One</p>', '<p>Four</p>']],
+      ['3Glv1k', 'wo\nTh', ['<p>One</p><p>T<strong>ree</strong></p>', '<p>Four</p>']]
+    ]) {
+      await press(keys);
+      for (const key of ['c', 'x']) {
+        clipboard.writeText('unrelated');
+        await editKey(wc, key);
+        await tick(60);
+        await settled();
+        assert.equal(clipboard.readText(), text);
+        assert.match(clipboard.readHTML(), /<em>wo<\/em>/);
+        assert.deepEqual(await both(), key === 'c' ? [a, b] : cut);
+      }
+      await press('u');
+      assert.deepEqual(await both(), [a, b]);
+    }
+  } finally { clipboard.writeText(kept); }
+});
+
+test('visual deletions across chapters leave recoverable empty chapters', async () => {
+  const a = '<p>One</p><p>Two</p>';
+  const b = '<p class="poetry">Three</p><p>Four</p>';
+  await manuscript(a, b);
+  await press('2GVj');
+  assert.equal(await js("CSS.highlights.get('vim-block').size"), 2);
+  await press('d');
+  assert.deepEqual(await both(), ['<p>One</p>', '<p>Four</p>']);
+  await press('u');
+  assert.deepEqual(await both(), [a, b]);
+  for (const keys of ['gg2dd', '3GdG', 'ggdG']) {
+    await press(keys);
+    const empty = '<p><br></p>';
+    const expected = [keys === '3GdG' ? a : empty, keys === 'gg2dd' ? b : empty];
+    assert.deepEqual(await both(), expected, keys);
+    assert.deepEqual([await onDisk(0), await onDisk(1)], expected);
+    await press('u');
+    assert.deepEqual(await both(), [a, b], keys + ' undone');
+    await press('<C-r>');
+    assert.deepEqual(await both(), expected, keys + ' redone');
+    await press('u');
+    assert.deepEqual(await both(), [a, b]);
+  }
+});
+
+test(':bufdo reaches the other chapters, saved, and ⌘Z takes it back', async () => {
+  const other = otherBody;
+  await manuscript('<p>zero <em>here</em></p>', '<p>old</p>');
+  await js(`(() => { const b = ${other}; b.focus(); getSelection().collapse(b.firstElementChild, 0); })()`);
+  await tick(60);
+  await settled();
+  // changed by NEO since vim last saw it
+  await js(`(() => { const b = ${other}; b.innerHTML = '<p>zero <em>there</em> zero</p>'; syncChapter(b, b.closest('.chapter').dataset.id); ${BODY}.focus(); })()`);
+  await tick(60);
+  await settled();
+  await press(':bufdo %s/zero/one/ge<CR>');
+  assert.equal(await html(), '<p>one <em>here</em></p>');
+  assert.equal(await js(`captureBody(${other})`), '<p>one <em>there</em> one</p>');
+  assert.deepEqual([await onDisk(0), await onDisk(1)], ['<p>one <em>here</em></p>', '<p>one <em>there</em> one</p>']);
+  await editKey(wc, 'z');
+  await tick(150);
+  assert.deepEqual([await html(), await js(`captureBody(${other})`)], ['<p>zero <em>here</em></p>', '<p>zero <em>there</em> zero</p>']);
+  // from the Notes page, the manuscript too; and the Notes page, out of sight, is let be
+  await tab('notes');
+  await js("openNotesPage('book')");
+  await tick(80);
+  await settled();
+  await press('ccnotes zero<Esc>');
+  await press(':bufdo %s/zero/one/ge<CR>');
+  assert.match((await lines())[0], /one$/);
+  await tab('manuscript');
+  assert.equal(await html(), '<p>one <em>here</em></p>');
+  await press(':bufdo %s/one/two/ge<CR>');
+  assert.equal(await html(), '<p>two <em>here</em></p>');
+  await tab('notes');
+  await js("openNotesPage('book')");
+  await tick(80);
+  await settled();
+  assert.match((await lines())[0], /one$/);
+  await tab('manuscript');
+});
+
+test('edits on both sides of an empty chapter undo into the right files', async () => {
+  const a = '<p>Same</p><p>Left</p>';
+  const b = '<p><em>Same</em></p>';
+  const c = '<p>Right</p><p>Same</p>';
+  await manuscript(a, b);
+  await js(`(() => {
+    const id = createChapterAt(2);
+    const body = document.querySelectorAll('#chapters .chapter-body')[2];
+    body.innerHTML = '${c}';
+    syncChapter(body, id);
+    focusChapterStart(book.chapterOrder[0]);
+  })()`);
+  await tick(80);
+  await settled();
+  const saved = () => Promise.all([0, 1, 2].map(onDisk));
+  await press('3Gdd');
+  assert.deepEqual(await saved(), [a, '<p><br></p>', c]);
+  await press('ggA!<Esc>GA?<Esc>');
+  assert.deepEqual(await saved(), [a.replace('Same', 'Same!'), '<p><br></p>', c.replace('Same', 'Same?')]);
+  await press('3u');
+  assert.deepEqual(await saved(), [a, b, c]);
+  await press('2GV2jd');
+  assert.deepEqual(await saved(), ['<p>Same</p>', '<p><br></p>', '<p>Same</p>']);
+  await press('u');
+  assert.deepEqual(await saved(), [a, b, c]);
+  await press('3Gdd');
+  await js('focusChapterStart(book.chapterOrder[1])');
+  await tick(60);
+  await settled();
+  await press('inew<Esc>');
+  assert.deepEqual(await saved(), [a, '<p>New</p>', c]);
 });
 
 test(':q goes to the shelf, and the next book opens with vim again', async () => {

@@ -8,7 +8,7 @@
 //         { answer, value }                         to a question of Neovim's
 //   out   { seq, state, changes, change, status, ask, tell, waiting, ready, failed, ended }
 //
-// `changes` are lines put in the place of others, [page, first, last, lines],
+// `changes` are lines put in the place of others, [page, first, last, lines, edits, chapter starts],
 // in order, and `change` the number vim's undo has for the text they make.
 // They come ahead of whatever Neovim says next.
 // `seq` comes back once Neovim has done all it was sent. Until then what the
@@ -73,10 +73,12 @@ function serve(port, { home = os.homedir(), env = process.env, patience = 4000, 
     const waiting = new Promise((resolve, reject) => { up = { resolve, reject }; });
     waiting.catch(() => {});
     let mine = null; // (it can end before it has begun, its files missing say)
+    const files = { ...config.files };
+    for (const name of ['neo.lua', 'chapters.lua']) files['/neo/' + name] = fs.readFileSync(path.join(__dirname, name));
     mine = await start({
       dir,
       args: ['--embed', '-n', '-i', 'NONE', '--cmd', 'lua dofile("/neo/neo.lua")'],
-      files: { ...config.files, '/neo/neo.lua': fs.readFileSync(path.join(__dirname, 'neo.lua')) },
+      files,
       onNotify: (name, params) => { if (name === 'up') up.resolve(params[0]); else onNotify(name, params); },
       onRequest: (name, [what]) => ask(name, what, name === 'paste' ? [[''], 'v'] : null),
       onExit: (code, log) => {

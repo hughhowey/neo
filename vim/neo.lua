@@ -7,6 +7,7 @@
 -- as JavaScript counts them; Neovim counts bytes.
 
 local api, fn = vim.api, vim.fn
+local chapters = dofile('/neo/chapters.lua')
 local PAGE = 1 -- the channel to NEO
 local NEO = {}
 _G.NEO = NEO
@@ -62,6 +63,7 @@ local function watch(buf)
       if not pages[buf] then return true end
       if quiet then return end
       local c = change()
+      chapters.edit(buf, row, col, rows, cols, new_rows)
       if c.edits and #c.edits < 20000 then c.edits[#c.edits + 1] = { row, col, rows, cols, new_rows, new_cols } else c.edits = nil end
     end,
     on_detach = function() if pages[buf] then lost[buf] = true end end,
@@ -75,7 +77,7 @@ local function tell_changes()
   local list = {}
   for buf, c in pairs(changed) do
     if pages[buf] and c[1] and good(pages[buf]) then
-      list[#list + 1] = { pages[buf], c[1], c[2], api.nvim_buf_get_lines(buf, c[1], c[3], false), c.edits or false }
+      list[#list + 1] = { pages[buf], c[1], c[2], api.nvim_buf_get_lines(buf, c[1], c[3], false), c.edits or false, chapters.read(buf) }
     end
   end
   changed = {}
@@ -91,6 +93,7 @@ local function forget(key)
   local buf = buffers[key]
   buffers[key] = nil
   if not buf then return end
+  chapters.forget(buf)
   pages[buf], changed[buf], lost[buf] = nil, nil, nil
   if api.nvim_buf_is_valid(buf) then pcall(api.nvim_buf_delete, buf, { force = true }) end
 end
@@ -164,7 +167,7 @@ end
 
 -- the page the writer is on, all of it: whatever became of the buffer
 -- meanwhile, it holds what the page does
-function NEO.open(key, name, lines, l, col, writing, by_itself)
+function NEO.open(key, name, lines, l, col, writing, by_itself, reset, starts)
   if not writing then rest() end
   -- (another book's pages are gone with it)
   local book = key:match('^[^/]*/')
@@ -173,7 +176,7 @@ function NEO.open(key, name, lines, l, col, writing, by_itself)
   end
   current = key
   alone[key] = by_itself or nil
-  local new = not good(key)
+  local new = reset or not good(key)
   if new then forget(key) make(key, name, lines) end
   api.nvim_set_current_buf(buffers[key])
   if new then vim.bo.filetype = 'text' else match(buffers[key], lines) end
@@ -185,17 +188,20 @@ function NEO.open(key, name, lines, l, col, writing, by_itself)
     end
   end
   plain()
+  chapters.sync(buffers[key], starts)
   if writing then write_at(l, col) else put_cursor(l, col) end
 end
 
 -- another chapter changed while the writer is on this one, or went
-function NEO.refresh(key, lines)
-  if lines == vim.NIL or not good(key) then forget(key) else match(buffers[key], lines) end
+function NEO.refresh(key, lines, reset, starts)
+  if lines == vim.NIL or not good(key) then return forget(key) end
+  if reset then forget(key) make(key, '', lines) else match(buffers[key], lines) end
+  chapters.sync(buffers[key], starts)
 end
 
 -- the page changed on its own (⌘Z, Replace, another device's words): of its
 -- `count` lines, first..last are `lines` now
-function NEO.lines(count, first, last, lines, l, col)
+function NEO.lines(count, first, last, lines, l, col, starts)
   if not good(current) or api.nvim_buf_line_count(0) ~= count then
     forget(current)
     return tell('reopen')
@@ -204,7 +210,8 @@ function NEO.lines(count, first, last, lines, l, col)
   local ok, err = pcall(api.nvim_buf_set_lines, 0, first, last, false, lines)
   quiet = false
   if not ok then error(err) end
-  if l then put_cursor(l, col) end
+  chapters.sync(buffers[current], starts)
+  if type(l) == 'number' then put_cursor(l, col) end
 end
 
 -- What was typed on the page since writing began, typed again here, so that
@@ -215,6 +222,11 @@ function NEO.typed(back, text)
 end
 
 function NEO.cursor(l, col) rest() put_cursor(l, col) end
+-- The Edit menu has already copied the highlighted text and HTML. Keep
+-- that clipboard intact even with 'clipboard' set to unnamedplus.
+function NEO.cut()
+  if api.nvim_get_mode().mode:match('^[vV\22]') then vim.cmd('normal! "_d') end
+end
 -- writing goes on somewhere else (a click, an arrow key): a new insert, as in vim
 NEO.write = write_at
 -- A selection made with the mouse, from between two letters to between two
@@ -349,6 +361,28 @@ for key, kind in pairs({ j = 'down', k = 'up', ['<Down>'] = 'down', ['<Up>'] = '
     if vim.v.count == 0 then by_line() else vim.cmd('normal! ' .. vim.v.count .. (kind == 'down' and 'j' or 'k')) end
   end)
 end
+-- A keyboard layout can move both halves of a pair (noremap s j, noremap
+-- j s). Follow the displaced motion directly, without recursing into j.
+-- Leave standalone aliases, expressions and operator motions to Neovim.
+local motions = {}
+for _, key in ipairs({ 'j', 'k', 'H', 'L' }) do
+  motions[key] = fn.maparg(key, 'n', false, true).callback
+end
+api.nvim_create_autocmd('VimEnter', { callback = function()
+  for _, mode in ipairs({ 'n', 'x' }) do
+    local layout = {}
+    for _, m in ipairs(api.nvim_get_keymap(mode)) do
+      if m.noremap == 1 and m.expr == 0 and #m.lhs == 1 and m.rhs and #m.rhs == 1 and m.lhs ~= m.rhs then
+        layout[m.lhs] = m
+      end
+    end
+    for key, m in pairs(layout) do
+      if motions[m.rhs] and layout[m.rhs] then
+        map(mode, key, motions[m.rhs], { silent = m.silent == 1, nowait = m.nowait == 1 })
+      end
+    end
+  end
+end })
 for key, where in pairs({ zz = 'middle', ['z.'] = 'middle', zt = 'top', ['z<CR>'] = 'top', zb = 'bottom', ['z-'] = 'bottom', ['<C-e>'] = 'down', ['<C-y>'] = 'up' }) do
   map({ 'n', 'x' }, key, function() tell('scroll', where, vim.v.count1) end)
 end
