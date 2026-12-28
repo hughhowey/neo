@@ -2812,6 +2812,31 @@ async function savedBeforeLettingGo(chId) {
   }
 }
 
+// A passage cut from inside one paragraph to inside another goes back into
+// both, if they still stand as the cut left them
+function rejoinDarling(body, at, pos, d, passage) {
+  const above = at.startContainer.parentElement?.closest?.('p');
+  const below = above && above.nextElementSibling;
+  const [first, last] = [passage.firstElementChild, passage.lastElementChild];
+  if (d.breakAnchor !== 'split' || !below || below.tagName !== 'P' || below.classList.contains('scene-break') ||
+      !first || first === last || first.tagName !== 'P' || last.tagName !== 'P') return null;
+  const rest = document.createRange();
+  rest.selectNodeContents(above);
+  rest.setStart(at.startContainer, at.startOffset);
+  if (rest.toString() || !bodyPlainText(body).slice(pos).startsWith(d.anchorSuffix || '')) return null;
+  // (the cut can leave an empty <em> at either edge, or a line's <br>)
+  const hollow = (n) => n && n.nodeType === Node.ELEMENT_NODE && /^(B|I|EM|STRONG|U|S|SUB|SUP)$/.test(n.tagName) && !n.childElementCount && !n.textContent;
+  while (hollow(above.lastChild)) above.lastChild.remove();
+  while (hollow(below.firstChild)) below.firstChild.remove();
+  if (below.innerHTML === '<br>') below.innerHTML = '';
+  above.append(...first.childNodes);
+  below.prepend(...last.childNodes);
+  first.remove();
+  last.remove();
+  above.after(passage);
+  return above;
+}
+
 async function restoreDarling(id) {
   const d = darlings.find((x) => x.id === id);
   if (!d) return;
@@ -2836,17 +2861,22 @@ async function restoreDarling(id) {
         } else if (blocks || onBreak) {
           // At the start of the chapter the cut was above the break. Elsewhere
           // the text position lands on the last star of the break above it.
-          const before = onBreak && pos === 0;
+          const before = pos === 0;
           const holder = document.createElement('template');
           holder.innerHTML = blocks ? d.html : '<p>' + (d.html || escHtml(d.text)) + '</p>';
           // Only replace a blank the cut left for the caret, never the writer's.
-          const blank = d.breakAnchor === 'blank' && (before ? scrollTo.previousElementSibling : next);
+          // (space between paragraphs, in a file edited elsewhere, is in none:
+          // scrollTo is the body then, and the words must stay inside it)
+          const blank = d.breakAnchor === 'blank' && (!before ? next : scrollTo === body ? body.firstElementChild : scrollTo.previousElementSibling);
           const first = holder.content.firstElementChild;
-          if (blank && blank.innerHTML === '<br>') blank.replaceWith(holder.content);
-          else if (before) scrollTo.before(holder.content);
-          else if (scrollTo === body) body.append(holder.content);
-          else scrollTo.after(holder.content);
-          scrollTo = first || scrollTo;
+          const joined = rejoinDarling(body, at, pos, d, holder.content);
+          if (!joined) {
+            if (blank && blank.innerHTML === '<br>') blank.replaceWith(holder.content);
+            else if (scrollTo === body) body[before ? 'prepend' : 'append'](holder.content);
+            else if (before) scrollTo.before(holder.content);
+            else scrollTo.after(holder.content);
+          }
+          scrollTo = joined || first || scrollTo;
         } else {
           // inline content: slot it right where the caret was
           at.insertNode(document.createRange().createContextualFragment(d.html || d.text));

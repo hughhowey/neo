@@ -24,6 +24,36 @@ The manuscript is one buffer. `/`, `?`, `n`, marks, `gg`, `G` and Visual selecti
 
 Each chapter still has its own file. Joining across an edge puts the joined paragraph in the first chapter. Deleting all of a chapter's text leaves an empty chapter you can click into. `u` and Ctrl-R restore the boundaries with the text. Adding, removing or reordering chapters starts fresh Vim undo history. Use NEO's Undo for structural changes.
 
+## Book commands
+
+In desktop Vim mode, press Esc, type the command including the colon, then press Enter. The first letter is uppercase. Use `:NeoHelp` for the sheet inside NEO.
+
+| Command | Action |
+|---|---|
+| `:Darling` | Move the current paragraph to Darlings. Select with `v` for a passage or `V` for paragraphs, then type `:Darling`. Leave the `'<,'>` that Vim supplies in place. |
+| `:Snapshot` | Keep a snapshot of the whole book in Darlings. `:w` saves without taking a snapshot. |
+| `:Chapter 5` | Go to the fifth numbered chapter in manuscript order. Parts, prologues and unnumbered chapters don't count. |
+| `:Notes` | Open Notes for this chapter when available, otherwise the book's notes. |
+| `:Manuscript` | Go back from Notes to your place in the manuscript. |
+| `:Outline` | Open the Outline tab. From there or Darlings, where Vim has no page, ⌥⌘← and ⌥⌘→ (Ctrl+Alt off the Mac) change tabs. |
+| `:Darlings` | Open the Darlings tab to restore a passage or look at snapshots. |
+| `:Focus` | Cycle through paragraph focus, sentence focus and off. Enable Focus in Options first. |
+| `:Typewriter` | Toggle typewriter scrolling. |
+| `:Words` | Show the manuscript total in the bar, using the word or character setting in Options. |
+| `:NeoHelp` | Open the Vim shortcuts and commands. Esc returns to the page. |
+
+`:Darling` also takes a line range such as `:3,5Darling`. Line numbers run through the manuscript. Each Darling has one home, so keep the selection continuous and within one chapter. Block selections, selections across chapters and Notes are left alone. Use NEO's Undo (⌘Z or Ctrl+Z) to undo the move.
+
+You can map these commands in your vimrc. Commands you already defined there keep their names.
+
+```vim
+if exists('g:neo')
+  nnoremap <leader>d <Cmd>Darling<CR>
+  xnoremap <leader>d <Cmd>Darling<CR>
+  nnoremap <leader>s <Cmd>Snapshot<CR>
+endif
+```
+
 ## The page and Neovim's copy of it
 
 - A paragraph is one line. Neovim holds a copy of the page and `vimPages` is what the window knows of it. After keys, the page follows that copy (`vimUpdatePage`, `vimPaint`); before a key, Neovim follows the page (`vimCatchUp`), so ⌘Z, Replace and another device need nothing special. When they differ, the page is right.

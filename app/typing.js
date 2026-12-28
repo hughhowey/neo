@@ -1015,7 +1015,21 @@ function handleEnter(e, body, chId) {
     syncChapter(body, chId);
     return true;
   }
-  if (block.classList.contains('scene-break')) { e.preventDefault(); return true; } // Enter on a *** line: nothing
+  // Enter on a *** line: nothing, but a line to write on when there's none below
+  if (block.classList.contains('scene-break')) {
+    e.preventDefault();
+    if (!block.nextElementSibling) {
+      snapshotStructure('line under a break');
+      const p = document.createElement('p');
+      p.innerHTML = '<br>';
+      block.after(p);
+      placeCaret(p, 0);
+      syncChapter(body, chId);
+      resetNativeUndo();
+      breakRun++;
+    }
+    return true;
+  }
   // Enter in a poetry paragraph steps back into prose: an empty line becomes
   // an ordinary paragraph in place; otherwise the line splits and the new
   // paragraph is plain (⇧Enter is how the poem continues)

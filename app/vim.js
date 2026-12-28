@@ -1243,18 +1243,107 @@ function vimHear(m) {
   vimRelease();
   vimShow();
 }
-function vimAnswer({ id, what }) {
+function vimAnswer({ id, name, what }) {
   let value = null;
   try {
     if (vimOnPage()) {
       // measured on the page as Neovim has it now
       vimSync();
-      value = vimScreen(what);
+      if (name === 'words' && what === vim.key) value = countLabel(bookWordCount());
+      else if (name === 'screen') value = vimScreen(what);
     }
   } catch (err) { window.neo.logError('vim: ' + ((err && err.stack) || err)); }
   window.neo.vim.send({ answer: id, value });
 }
+// A command belongs to the page it was sent from. Finish painting the edit
+// and placing the caret before acting, ahead of the writer's next key.
+function vimBookAction(key, action) {
+  if (!vimOnPage() || key !== vim.key) return;
+  const original = action.name === 'Darling' ? vimPages.get(key).slice() : null;
+  // (one mapping can send several: each after those before it, and all of them
+  // ahead of the keys waiting)
+  const it = { act: action.name, go: () => {
+    if (!book || !vimOnPage() || key !== vim.key || vim.ed !== document.activeElement ||
+        document.querySelector('.modal-backdrop:not([hidden])')) return;
+    switch (action.name) {
+      case 'Darling':
+        // :g sends one for each line it finds, numbered as they stood before any left
+        if (vim.held.some((h) => h.act === 'Darling')) {
+          vim.held = vim.held.filter((h) => h.act !== 'Darling');
+          return toast(t('Move one passage at a time to Darlings'));
+        }
+        if (vimDiff(original, vimLines()).length) return;
+        return vimDarling(action);
+      case 'Snapshot': return snapshotNow();
+      case 'Chapter': {
+        const n = action.number;
+        const id = /^\d+$/.test(n) && book.chapterOrder.filter((c) => chapterKind(c) === 'chapter')[Number(n) - 1];
+        if (!id) return toast(t('No such chapter'));
+        goToTab('manuscript');
+        goToChapterTop(id);
+        const ed = vimEditor(document.activeElement);
+        if (ed) vimOpen(ed);
+        return;
+      }
+      case 'Manuscript': return goToTab('manuscript');
+      case 'Notes': return goToTab('notes');
+      case 'Outline': return goToTab('outline');
+      case 'Darlings': return goToTab('darlings');
+      case 'Focus':
+        if (!featureOn('focus')) return toast(t('Turn on Focus in Options first'));
+        return cycleFocus();
+      case 'Typewriter': return toggleTypewriter();
+      case 'NeoHelp': return showHelp('vim');
+    }
+  } };
+  const after = vim.held.findIndex((h) => !h.act);
+  vimHold(it, after < 0 ? vim.held.length : after);
+}
+
+// Neovim resolves the range. Only NEO may move its words, remembering
+// their formatting and where they came from for Restore and Undo.
+function vimDarling({ first, last, from, to }) {
+  const rows = vimRows();
+  const start = rows[first];
+  const end = rows[last];
+  const body = start && vimEditor(start);
+  const ps = rows.slice(first, last + 1);
+  if (currentTab !== 'manuscript' || !body || !end || vimEditor(end) !== body ||
+      !body.classList.contains('chapter-body') || ps.some((p) => p.classList.contains('ghost'))) {
+    return toast(t('Select a continuous passage in one manuscript chapter'));
+  }
+  const whole = from === undefined || (from === 0 && to === vimText(end).length);
+  const r = document.createRange();
+  if (whole) {
+    // Leave the first shell for the same caret handling as a drag.
+    r.setStart(start, 0);
+    r.setEndAfter(end);
+  } else {
+    r.setStart(...vimPoint(start, from, true));
+    r.setEnd(...vimPoint(end, to, false));
+  }
+  if (r.collapsed || !r.toString().trim()) return;
+  if (body !== vim.ed) {
+    body.focus({ preventScroll: true });
+    vimOpen(body);
+  }
+  const text = [];
+  const html = ps.map((p) => {
+    if (whole || (p !== start && p !== end)) {
+      text.push(p.textContent);
+      return vimLineHtml(p);
+    }
+    const a = p === start ? from : 0;
+    const b = p === end ? to : vimText(p).length;
+    text.push(vimRange(p, a, b).toString());
+    const part = vimBits(p, a, b) || vimToHtml(vimText(p).slice(a, b));
+    if (ps.length === 1) return part;
+    return (p.className ? `<p class="${escHtml(p.className)}">` : '<p>') + part + '</p>';
+  });
+  return moveSelectionToDarlings(html.join(''), text.join('\n'), r);
+}
 function vimTold(what, value, times) {
+  if (what === 'book') return vimBookAction(value, times);
   if (/^(save|quit|chapter|scroll)$/.test(what)) vimSync();
   if (what === 'save') flushAllSaves();
   else if (what === 'insert') vim.insert = value;
@@ -1278,7 +1367,7 @@ function vimReopen() {
   vimPast.delete(key);
   vim.key = '';
   vim.mode = 'n';
-  if (here) vimHold({ open: ed, key, rest: false }, true);
+  if (here) vimHold({ open: ed, key, rest: false }, 0);
 }
 
 // The mode, and the keys vim has so far, stand in the bottom bar. A command,
@@ -1384,8 +1473,8 @@ function vimByHand({ key, shiftKey, altKey, ctrlKey }) {
   else if (key === 'PageUp' || key === 'PageDown') $('#paper-scroll').scrollTop += (key === 'PageDown' ? 0.9 : -0.9) * $('#paper-scroll').clientHeight;
   else if ([...key].length === 1) document.execCommand('insertText', false, key);
 }
-function vimHold(it, first) {
-  if (first) vim.held.unshift(it); else vim.held.push(it);
+function vimHold(it, place = vim.held.length) {
+  vim.held.splice(place, 0, it);
   if (vim.held.length === 1) setTimeout(vimLetGo, 150, vim.sent);
 }
 // the page on show is about to go (the shelf, another notes page): the keys

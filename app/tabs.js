@@ -193,12 +193,12 @@ function findDarlingPosition(body, d) {
 
 // The one move shared by drag-to-tab and ⌘⇧D: the cut point is remembered by its surroundings —
 // no markers in the WIP itself.
-async function moveSelectionToDarlings(html, text) {
+async function moveSelectionToDarlings(html, text, manuscriptRange = null) {
   if (!text || !text.trim() || !book) return;
   const sel = window.getSelection();
   // the live selection if it survived the drag, else the one saved at dragstart
   const live = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
-  const range = live || draggedRange;
+  const range = manuscriptRange || live || draggedRange;
   draggedRange = null;
   const srcChapter = range
     ? range.startContainer.parentElement?.closest?.('.chapter')
@@ -216,23 +216,33 @@ async function moveSelectionToDarlings(html, text) {
   if (range) {
     const startNode = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
     const startBlock = startNode && startNode.closest ? startNode.closest('p') : null;
+    const endNode = range.endContainer.nodeType === Node.TEXT_NODE ? range.endContainer.parentElement : range.endContainer;
+    const endBlock = endNode && endNode.closest ? endNode.closest('p') : null;
     range.deleteContents();
     // a whole paragraph dragged away leaves its empty shell behind: remove it
     // and park the caret at the end of the paragraph before (or start of after).
     // A *** is no place to write: with nothing else beside it, the empty
     // paragraph stays, for the caret
     if (startBlock && !startBlock.textContent.trim() && !startBlock.querySelector('span')
-        && startBlock.parentElement && startBlock.parentElement.children.length > 1) {
+        && startBlock.parentElement && (manuscriptRange || startBlock.parentElement.children.length > 1)) {
       const prose = (p) => (p && !p.classList.contains('scene-break') ? p : null);
       const prev = prose(startBlock.previousElementSibling);
       const next = prose(startBlock.nextElementSibling);
       if (prev || next) startBlock.remove();
       else {
+        startBlock.classList.remove('scene-break');
         startBlock.innerHTML = '<br>';
         breakAnchor = 'blank';
       }
       range.selectNodeContents(prev || next || startBlock);
       range.collapse(!prev);
+    } else if (startBlock && endBlock && endBlock !== startBlock && startBlock.nextElementSibling === endBlock) {
+      // Cut from inside one paragraph to inside another: the engine leaves the
+      // range between the two. The cut point is the end of the first, and
+      // Restore joins the passage's ends to both.
+      breakAnchor = 'split';
+      range.selectNodeContents(startBlock);
+      range.collapse(false);
     } else if (startBlock?.previousElementSibling?.classList.contains('scene-break')) {
       // The start of the remaining paragraph and the end of *** have
       // the same text position. A cut within the paragraph stays inline.
@@ -263,8 +273,10 @@ async function moveSelectionToDarlings(html, text) {
 
   // Chromium's drag html carries inline font/colour/background styles;
   // keep only the prose (paragraphs when the drag spanned more than one)
-  let cleanHtml = null;
-  if (html) {
+  // A Vim range already carries the manuscript's own HTML, including
+  // paragraph kinds, footnotes and spaces at either end of the cut.
+  let cleanHtml = manuscriptRange ? html : null;
+  if (!manuscriptRange && html) {
     const cleaned = cleanPasteHtml(html);
     cleanHtml = /\n/.test(text.trim()) && !/<p[\s>]/i.test(cleaned) ? '<p>' + cleaned + '</p>' : cleaned;
   }

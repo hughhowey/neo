@@ -324,8 +324,63 @@ local function insert_keys()
   end
   return { maps = maps, words = words, wait = vim.o.timeout and vim.o.timeoutlen or 3600000 }
 end
--- the vimrc has run to its end: only now is Neovim ready
-api.nvim_create_autocmd('VimEnter', { callback = function() vim.rpcnotify(PAGE, 'up', insert_keys()) end })
+-- Ex ranges are linewise. Only the Visual marks supplied by : in Visual
+-- mode carry columns, even when a numbered range spans those same lines.
+local visual_range = false
+api.nvim_create_autocmd('CmdlineLeave', { pattern = ':', callback = function()
+  visual_range = fn.getcmdline():match("^%s*'<,'>") ~= nil
+  -- (for the command about to run only: a <Cmd> mapping comes without this)
+  vim.schedule(function() visual_range = false end)
+end })
+
+local function darling(cmd, action)
+  local mode = api.nvim_get_mode().mode
+  local a, b
+  if mode:match('^[vV\22]') then -- a Visual <Cmd> mapping
+    a, b = fn.getpos('v'), fn.getpos('.')
+    rest()
+  elseif cmd.range == 2 and visual_range and cmd.line1 == fn.line("'<") and cmd.line2 == fn.line("'>") then
+    a, b = fn.getpos("'<"), fn.getpos("'>")
+    mode = fn.visualmode()
+  end
+  visual_range = false
+  if not a then
+    action.first, action.last = cmd.line1 - 1, cmd.line2 - 1
+  elseif mode == 'V' then
+    action.first, action.last = math.min(a[2], b[2]) - 1, math.max(a[2], b[2]) - 1
+  elseif mode == 'v' then
+    local region = fn.getregionpos(a, b, { type = mode, eol = true })
+    if #region == 0 then return end
+    local first, last = region[1][1], region[#region][2]
+    action.first, action.last = first[2] - 1, last[2] - 1
+    action.from = units(line_at(action.first), first[3] - 1)
+    action.to = units(line_at(action.last), last[3])
+  end
+end
+
+local function book_command(cmd)
+  if not good(current) or api.nvim_get_current_buf() ~= buffers[current] then return end
+  if cmd.name == 'Words' then
+    tell_changes()
+    local label = vim.rpcrequest(PAGE, 'words', current)
+    if type(label) == 'string' then api.nvim_echo({ { label } }, false, {}) end
+    return
+  end
+  local action = { name = cmd.name }
+  if cmd.name == 'Chapter' then action.number = cmd.args end
+  if cmd.name == 'Darling' then darling(cmd, action) end
+  tell('book', current, action)
+end
+
+-- Register after the vimrc so a writer's own command wins.
+api.nvim_create_autocmd('VimEnter', { callback = function()
+  for _, name in ipairs({ 'Darling', 'Snapshot', 'Chapter', 'Manuscript', 'Notes', 'Outline', 'Darlings', 'Focus', 'Typewriter', 'Words', 'NeoHelp' }) do
+    if fn.exists(':' .. name) ~= 2 then
+      api.nvim_create_user_command(name, book_command, { range = name == 'Darling', nargs = name == 'Chapter' and 1 or 0 })
+    end
+  end
+  vim.rpcnotify(PAGE, 'up', insert_keys())
+end })
 -- (and :imap may have added one since)
 api.nvim_create_autocmd('InsertEnter', { callback = function() vim.rpcnotify(PAGE, 'insert', insert_keys()) end })
 

@@ -384,6 +384,35 @@ describe('vim on a page', () => {
     await p.send('d', ['select', 1, 10, 1, 0]);
     assert.match(p.lines[1], /^2: It/);
   });
+  check('book commands take native Ex arguments and exact Visual columns', async () => {
+    const ask = async (keys) => {
+      p.told = [];
+      await p.send(keys);
+      const call = p.told.find(([name]) => name === 'book');
+      assert.ok(call, keys + ' ' + p.messages());
+      assert.equal(call[1], 'book/one');
+      return call[2];
+    };
+    assert.deepEqual(await ask(':Chapter 5<CR>'), { name: 'Chapter', number: '5' });
+    assert.deepEqual(await ask('2G:Darling<CR>'), { name: 'Darling', first: 1, last: 1 });
+    assert.deepEqual(await ask('gg0lvll:Darling<CR>'), { name: 'Darling', first: 0, last: 0, from: 1, to: 4 });
+    assert.deepEqual(await ask(':1,1Darling<CR>'), { name: 'Darling', first: 0, last: 0 });
+    // a selection used by another command is no part of a later range
+    await p.send('gg0vl:s/zzz/y/e<CR>');
+    await p.send(':nnoremap Q <lt>Cmd>1,2Darling<lt>CR><CR>');
+    assert.deepEqual(await ask('Q'), { name: 'Darling', first: 0, last: 1 });
+    await p.send(':nunmap Q<CR>');
+    assert.deepEqual(await ask('ggVj:Darling<CR>'), { name: 'Darling', first: 0, last: 1 });
+    await p.send(':xnoremap Q <lt>Cmd>Darling<lt>CR><CR>');
+    assert.deepEqual(await ask('gg0llvhhQ'), { name: 'Darling', first: 0, last: 0, from: 0, to: 3 });
+    assert.equal(p.state.mode, 'n');
+    assert.deepEqual(p.lines, chapter());
+  });
+  test('a command the writer already has keeps its name', async () => {
+    const q = await page({ '.vimrc': 'command Words echo "My words"\n' }, ['one']);
+    await q.send(':Words<CR>');
+    assert.match(q.messages(), /My words/);
+  });
   check('the system clipboard', async () => {
     p.told = [];
     await p.send('"+yy');

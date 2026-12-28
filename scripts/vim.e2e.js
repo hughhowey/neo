@@ -272,6 +272,150 @@ test('restoring the first letters after a *** keeps them in the same paragraph',
   assert.equal(await html(), all);
 });
 
+test('Enter on a *** with nothing below it makes a line to write on', async () => {
+  await page('<p>one</p><p class="scene-break">***</p>', 1);
+  await press('A<CR>');
+  await press('two<Esc>');
+  assert.equal(await html(), '<p>one</p><p class="scene-break">***</p><p>Two</p>');
+  // (with a line below, Enter leaves the break alone, as ever)
+  await page('<p>one</p><p class="scene-break">***</p><p>two</p>', 1);
+  await press('A<CR><Esc>');
+  assert.equal(await html(), '<p>one</p><p class="scene-break">***</p><p>two</p>');
+});
+
+test('NEO commands move just the chosen words or paragraphs, and Undo brings them back', async () => {
+  for (const [keys, text, rest] of [
+    [':Darling<CR>', 'First', ['A😀BC', 'Third']],
+    ['jlv:Darling<CR>', '😀', ['First', 'ABC', 'Third']],
+    ['jV:Darling<CR>', 'A😀BC', ['First', 'Third']],
+    [':1,2Darling<CR>', 'First\nA😀BC', ['Third']]
+  ]) {
+    const all = '<p>First</p><p>A<em>😀</em>BC</p><p>Third</p>';
+    await page(all);
+    const had = await js('darlings.length');
+    await press(keys);
+    assert.equal(await js('darlings.length'), had + 1, keys);
+    assert.equal(await js('darlings[0].text'), text, keys);
+    if (text.includes('😀')) assert.match(await js('darlings[0].html'), /<em>😀<\/em>/);
+    assert.deepEqual(await lines(), rest, keys);
+    assert.deepEqual(await js('vimPages.get(vim.key)'), rest, keys);
+    await tick(80);
+    await editKey(wc, 'z');
+    await tick(100);
+    await settled();
+    assert.equal(await html(), all, keys);
+    assert.equal(await js('darlings.length'), had);
+  }
+});
+
+test('NEO commands restore whole paragraphs and leave a block selection alone', async () => {
+  const all = '<p><em>First</em></p><p class="poetry">Second</p><p>Third</p>';
+  await page(all);
+  const had = await js('darlings.length');
+  await press('<C-v>jl:Darling<CR>');
+  assert.equal(await js('darlings.length'), had);
+  assert.equal(await html(), all);
+  await press('ggVj:Darling<CR>');
+  assert.deepEqual(await lines(), ['Third']);
+  await js('restoreDarling(darlings[0].id)');
+  await tick(80);
+  await settled();
+  assert.equal(await html(), all);
+  await page('<p>Only paragraph</p>');
+  await press(':Darling<CR>iMore<Esc>');
+  assert.deepEqual(await lines(), ['More']);
+  assert.equal(await js('darlings[0].text'), 'Only paragraph');
+});
+
+test('NEO commands restore a passage between the two paragraph fragments it left', async () => {
+  const all = '<p>Left <em>first</em></p><p>Middle</p><p>last right</p>';
+  await page(all);
+  await press('wv2j0lll:Darling<CR>');
+  assert.deepEqual(await lines(), ['Left ', ' right']);
+  assert.equal(await js('darlings[0].text'), 'first\nMiddle\nlast');
+  await js('restoreDarling(darlings[0].id)');
+  await tick(80);
+  await settled();
+  assert.equal(await html(), all);
+});
+
+test('NEO commands put a restored passage inside the chapter, whatever stands between paragraphs', async () => {
+  await page('<p>First</p>\n<p class="scene-break">***</p><p>Second</p>');
+  await press(':Darling<CR>');
+  await js('restoreDarling(darlings[0].id)');
+  await tick(80);
+  await settled();
+  assert.equal(await html(), '<p>First</p>\n<p class="scene-break">***</p><p>Second</p>');
+});
+
+test('NEO commands keep a poem a poem when only part of it is taken', async () => {
+  const all = '<p class="poetry">Line one</p><p class="poetry">Line two</p><p>End</p>';
+  await page(all, 0, 5);
+  await press('vj0lll:Darling<CR>');
+  assert.equal(await js('darlings[0].html'), '<p class="poetry">one</p><p class="poetry">Line</p>');
+  await js('restoreDarling(darlings[0].id)');
+  await tick(80);
+  await settled();
+  assert.equal(await html(), all);
+});
+
+test('NEO commands in one mapping run in order, and :g moves nothing', async () => {
+  await page('<p>First</p><p>Second</p>');
+  await js("vimSend(vimCatchUp(), ':nnoremap Q <lt>Cmd>Darling<lt>CR><lt>Cmd>Notes<lt>CR><CR>')");
+  await settled();
+  const had = await js('darlings.length');
+  await press('Q');
+  await until("currentTab === 'notes'", 'the Notes tab');
+  assert.equal(await js('darlings.length'), had + 1);
+  assert.equal(await js('darlings[0].text'), 'First');
+  await tab('manuscript');
+  await js("vimSend(vimCatchUp(), ':nunmap Q<CR>')");
+  await settled();
+  const all = '<p>x one</p><p>keep</p><p>x two</p>';
+  await page(all);
+  await press(':g/x/Darling<CR>');
+  assert.equal(await html(), all);
+  assert.equal(await js('darlings.length'), had + 1);
+});
+
+test('NEO commands finish before keys already waiting for the next paragraph', async () => {
+  await page('<p>First</p><p>Second</p>');
+  await press(':Darling');
+  await slowly(90, async () => {
+    await press('<CR>', { wait: false });
+    await dash('x');
+    await tick(500);
+    await settled();
+  });
+  assert.deepEqual(await lines(), ['econd']);
+  assert.equal(await js('darlings[0].text'), 'First');
+});
+
+test('NEO commands show the count and help, take a snapshot, and respect Options', async () => {
+  await page('<p>Four little words here</p>');
+  await press(':Words<CR>');
+  assert.match(await js('document.getElementById("vim-says").textContent'), /4 words/);
+  const kept = 'loadSnaps(book.id).then(list => list.filter(s => s.kind === SNAP_KEPT).length)';
+  const before = await js(kept);
+  await press(':Snapshot<CR>');
+  await until(kept + '.then(n => n > ' + before + ')', 'a manual snapshot');
+  const typewriter = await js('typewriterEnabled');
+  await press(':Typewriter<CR>');
+  assert.equal(await js('typewriterEnabled'), !typewriter);
+  await press(':Typewriter<CR>:Focus<CR>');
+  assert.equal(await js('focusLevel'), 'off');
+  await press(':NeoHelp<CR>');
+  const sheet = await js('document.querySelector("#keyboard-shortcuts .shortcuts-content").textContent');
+  assert.match(sheet, /:Darling/);
+  assert.doesNotMatch(sheet, /:Focus/);
+  await press('<Esc>');
+  await js("setFeature('focus', true)");
+  await press(':Focus<CR>');
+  assert.equal(await js('focusLevel'), 'paragraph');
+  await press(':Focus<CR>:Focus<CR>');
+  await js("setFeature('focus', false)");
+});
+
 test('dw, ., u and Ctrl-R', async () => {
   await page('<p>one two three four</p><p>next</p>');
   await press('dw');
@@ -1113,6 +1257,48 @@ async function manuscript(first, second) {
   await js(`(() => { const b = ${otherBody}; b.innerHTML = ${JSON.stringify(second)}; syncChapter(b, b.closest('.chapter').dataset.id); })()`);
   await page(first);
 }
+
+test('NEO commands navigate chapters and tabs without cutting across chapters or into Notes', async () => {
+  const a = '<p>First</p>';
+  const b = '<p>Second</p>';
+  await manuscript(a, b);
+  const had = await js('darlings.length');
+  await press('ggVG:Darling<CR>');
+  assert.deepEqual(await both(), [a, b]);
+  await press('gg:Chapter 2<CR>');
+  assert.deepEqual(await at(), [1, 0]);
+  await press(':Chapter 0<CR>');
+  assert.deepEqual(await at(), [1, 0]);
+  await press(':Notes<CR>');
+  await until("currentTab === 'notes' && vim.ed.id === 'aux-editor' && !vimBusy()", 'chapter notes');
+  assert.ok(await js('notesPage === book.chapterOrder[1]'));
+  await press(':Darling<CR>');
+  assert.equal(await js('darlings.length'), had);
+  await press(':Chapter 1<CR>');
+  await tick(80);
+  await settled();
+  assert.deepEqual(await at(), [0, 0]);
+  for (const name of ['Darlings', 'Outline']) {
+    await press(':' + name + '<CR>');
+    assert.equal(await js('currentTab'), name.toLowerCase());
+    await tab('manuscript');
+  }
+});
+
+test('NEO commands go to Notes and back to the same place in the manuscript', async () => {
+  await manuscript('<p>First</p>', '<p>Second</p><p>Third</p>');
+  await press('G0ll');
+  assert.deepEqual(await at(), [2, 2]);
+  await press(':Manuscript<CR>');
+  assert.deepEqual(await at(), [2, 2], 'nowhere to go');
+  await press(':Notes<CR>');
+  await until("currentTab === 'notes' && vim.ed.id === 'aux-editor' && !vimBusy()", 'chapter notes');
+  await press(':Manuscript<CR>');
+  await until("currentTab === 'manuscript' && vim.ed.id !== 'aux-editor' && !vimBusy()", 'the manuscript');
+  assert.deepEqual(await at(), [2, 2]);
+  await press('x');
+  assert.deepEqual(await both(), ['<p>First</p>', '<p>Second</p><p>Thrd</p>']);
+});
 
 test('the whole manuscript is searchable, even before visiting the next chapter', async () => {
   const a = '<p>First</p><p>amber here</p>';

@@ -431,7 +431,7 @@ function bookShortcutSections() {
       ['0 $', tk('Start or end of the line')],
       ['( )', tk('Previous or next sentence')],
       ['{ }', tk('Previous or next paragraph')],
-      ['gg G', tk('Top or end of the chapter')],
+      ['gg G', IS_POCKET ? tk('Top or end of the chapter') : tk('Top or end of the manuscript')],
       ['[[ ]]', tk('Previous or next chapter')],
       [K('⌃d ⌃u', 'Ctrl+d Ctrl+u'), tk('Down or up half a screen')],
       ['i a I A', tk('Write here, after, at the start or end of the line')],
@@ -441,6 +441,17 @@ function bookShortcutSections() {
       ['/', tk('Find')],
       ['n N', tk('Next or previous match')],
       ...(IS_POCKET ? [] : [
+        [':Darling', tk('Move the paragraph or selection to Darlings'), tk('Select with v or V, then type :Darling. Keep the passage within one chapter.')],
+        [':Snapshot', tk('Take a snapshot of the book')],
+        [':Chapter 5', tk('Go to the fifth numbered chapter')],
+        [':Notes', tk('Open Notes')],
+        [':Manuscript', tk('Go back to your place in the manuscript')],
+        [':Outline', tk('Open Outline')],
+        [':Darlings', tk('Open Darlings')],
+        ...(on('focus') ? [[':Focus', tk('Cycle focus mode')]] : []),
+        [':Typewriter', tk('Toggle typewriter scrolling')],
+        [':Words', tk('Show the manuscript count')],
+        [':NeoHelp', tk('Show Vim shortcuts')],
         [':w :q', tk('Save, or go back to the shelf')],
         [':', tk('Any other vim command'), tk('The keys are Neovim’s own, so what you know from vim works here, and so does your vimrc.')]
       ])
@@ -448,7 +459,7 @@ function bookShortcutSections() {
   ];
 }
 
-function showHelp() {
+function showHelp(section) {
   const existing = $('#keyboard-shortcuts');
   if (existing) { existing.querySelector('.shortcuts-content').focus(); return; }
   const previousFocus = document.activeElement;
@@ -480,7 +491,8 @@ function showHelp() {
       </div>`).join('')}</dl></section>`);
   // Keep Writing and Formatting first, with similar amounts of content per column.
   // Vim keys, there only while they're on, runs across both below them.
-  content.innerHTML = [[0, 2, 4, 5], [1, 3]].map((column) => `<div class="shortcuts-column">${
+  const columns = section === 'vim' ? [] : [[0, 2, 4, 5], [1, 3]];
+  content.innerHTML = columns.map((column) => `<div class="shortcuts-column">${
     column.map((index) => sections[index]).join('')
   }</div>`).join('') + (sections[6] ? `<div class="shortcuts-wide">${sections[6]}</div>` : '');
   const close = () => {
