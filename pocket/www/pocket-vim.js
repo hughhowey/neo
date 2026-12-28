@@ -42,6 +42,7 @@ function vimRest() {
   if (vimEnabled && vimEditor(document.activeElement)) vimSetNav(true);
 }
 const vimThen = (go) => go(); // (no keys are ever on their way here)
+const vimPointed = () => {}; // (nor a copy of the page to keep up)
 function vimSetNav(on) {
   vimNav = on;
   vimVisual = false;

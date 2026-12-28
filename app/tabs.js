@@ -212,19 +212,31 @@ async function moveSelectionToDarlings(html, text) {
 
   let anchorPrefix = null;
   let anchorSuffix = null;
+  let breakAnchor;
   if (range) {
     const startNode = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
     const startBlock = startNode && startNode.closest ? startNode.closest('p') : null;
     range.deleteContents();
     // a whole paragraph dragged away leaves its empty shell behind: remove it
-    // and park the caret at the end of the paragraph before (or start of after)
+    // and park the caret at the end of the paragraph before (or start of after).
+    // A *** is no place to write: with nothing else beside it, the empty
+    // paragraph stays, for the caret
     if (startBlock && !startBlock.textContent.trim() && !startBlock.querySelector('span')
         && startBlock.parentElement && startBlock.parentElement.children.length > 1) {
-      const prev = startBlock.previousElementSibling;
-      const next = startBlock.nextElementSibling;
-      startBlock.remove();
-      if (prev) { range.selectNodeContents(prev); range.collapse(false); }
-      else if (next) { range.selectNodeContents(next); range.collapse(true); }
+      const prose = (p) => (p && !p.classList.contains('scene-break') ? p : null);
+      const prev = prose(startBlock.previousElementSibling);
+      const next = prose(startBlock.nextElementSibling);
+      if (prev || next) startBlock.remove();
+      else {
+        startBlock.innerHTML = '<br>';
+        breakAnchor = 'blank';
+      }
+      range.selectNodeContents(prev || next || startBlock);
+      range.collapse(!prev);
+    } else if (startBlock?.previousElementSibling?.classList.contains('scene-break')) {
+      // The start of the remaining paragraph and the end of *** have
+      // the same text position. A cut within the paragraph stays inline.
+      breakAnchor = 'inline';
     }
     sel.removeAllRanges(); sel.addRange(range);
     const r = range;
@@ -247,6 +259,7 @@ async function moveSelectionToDarlings(html, text) {
       wordCache[chId] = null;
     }
   }
+  vimPointed(); // (a drop or a shortcut: nothing else says the page changed)
 
   // Chromium's drag html carries inline font/colour/background styles;
   // keep only the prose (paragraphs when the drag spanned more than one)
@@ -263,6 +276,7 @@ async function moveSelectionToDarlings(html, text) {
     chapterLabel: chIdx >= 0 ? chapterName(chId) : t('Manuscript'),
     anchorPrefix,
     anchorSuffix,
+    ...(breakAnchor ? { breakAnchor } : {}),
     date: new Date().toISOString()
   });
   // Darlings first; the chapter without the passage is saved only once the

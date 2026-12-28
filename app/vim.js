@@ -480,6 +480,8 @@ function vimCatchUp(away) {
   if (runs.length) calls.push(vimTell(runs, now, caret));
   if (moved && String(sel.slice(0, 2)) !== String(caret)) calls.push(['select', ...sel]);
   else if (moved || (runs.length && vim.mode !== 'n')) calls.push(['cursor', ...caret]);
+  // (where Neovim has it from now on: back where it was before the answer, it has moved again)
+  if (sel && calls.length) vim.placed = String(sel);
   return calls;
 }
 function vimTell(runs, now, caret = [null, null]) {

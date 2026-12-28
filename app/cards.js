@@ -2827,13 +2827,26 @@ async function restoreDarling(id) {
       const at = textPosToRange(body, pos);
       if (at) {
         let scrollTo = at.startContainer.parentElement?.closest?.('p') || body;
-        if (d.html && /<p[\s>]/i.test(d.html)) {
-          // block content: paragraphs go back in after the host paragraph
-          const holder = document.createElement('div');
-          holder.innerHTML = d.html;
-          let ref = scrollTo === body ? body.lastElementChild : scrollTo;
-          scrollTo = holder.firstElementChild || scrollTo;
-          for (const n of [...holder.childNodes]) { ref.after(n); ref = n; }
+        const blocks = !!d.html && /<p[\s>]/i.test(d.html);
+        const onBreak = scrollTo.classList.contains('scene-break');
+        const next = onBreak && scrollTo.nextElementSibling;
+        if (!blocks && d.breakAnchor === 'inline' && next && !next.classList.contains('scene-break')) {
+          scrollTo = next;
+          scrollTo.prepend(at.createContextualFragment(d.html || escHtml(d.text)));
+        } else if (blocks || onBreak) {
+          // At the start of the chapter the cut was above the break. Elsewhere
+          // the text position lands on the last star of the break above it.
+          const before = onBreak && pos === 0;
+          const holder = document.createElement('template');
+          holder.innerHTML = blocks ? d.html : '<p>' + (d.html || escHtml(d.text)) + '</p>';
+          // Only replace a blank the cut left for the caret, never the writer's.
+          const blank = d.breakAnchor === 'blank' && (before ? scrollTo.previousElementSibling : next);
+          const first = holder.content.firstElementChild;
+          if (blank && blank.innerHTML === '<br>') blank.replaceWith(holder.content);
+          else if (before) scrollTo.before(holder.content);
+          else if (scrollTo === body) body.append(holder.content);
+          else scrollTo.after(holder.content);
+          scrollTo = first || scrollTo;
         } else {
           // inline content: slot it right where the caret was
           at.insertNode(document.createRange().createContextualFragment(d.html || d.text));

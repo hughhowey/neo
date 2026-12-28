@@ -144,6 +144,134 @@ test('the bar says which line it is, and nothing in it moves', async () => {
   await settled();
 });
 
+test('a paragraph taken with a triple click stays selected, and drags to Darlings', async () => {
+  const mouse = (type, p, o = {}) => wc.sendInputEvent({ type, x: Math.round(p.x), y: Math.round(p.y), button: 'left', clickCount: 1, ...o });
+  const middle = (el) => js(`(() => { const b = ${el}.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; })()`);
+  await page('<p>one two three four five six</p><p>A darling of a paragraph, far too pretty to stay.</p><p>last</p>');
+  await js(`${BODY}.children[1].scrollIntoView({ block: 'center' })`);
+  await tick(100);
+  const from = await middle(`${BODY}.children[1]`);
+  // (the second click selects a word: the third comes while selecting)
+  for (let clickCount = 1; clickCount <= 3; clickCount++) {
+    for (const type of ['mouseDown', 'mouseUp']) mouse(type, from, { clickCount });
+    await tick(60);
+    await settled();
+  }
+  assert.equal(await js('vim.mode'), 'v');
+  assert.equal(await js('getSelection().toString()'), 'A darling of a paragraph, far too pretty to stay.');
+  if (process.platform !== 'darwin') return; // (elsewhere the drag is the engine's own: the next test)
+  await tick(600); // not a fourth click
+  const to = await middle(`document.querySelector('.tab.darlings')`);
+  mouse('mouseDown', from);
+  for (let k = 1; k <= 12; k++) {
+    mouse('mouseMove', { x: from.x + (to.x - from.x) * k / 12, y: from.y + (to.y - from.y) * k / 12 }, { modifiers: ['leftButtonDown'] });
+    await tick(12);
+  }
+  mouse('mouseUp', to);
+  await until('darlings.length === 1', 'the paragraph in Darlings');
+  await settled();
+  assert.equal(await js('darlings[0].text'), 'A darling of a paragraph, far too pretty to stay.');
+  assert.deepEqual(await lines(), ['one two three four five six', 'last']);
+  assert.equal(await js('vim.mode'), 'n');
+});
+
+// (the engine's own drag ends in a drop, with no mouseup; the keys have neither)
+for (const [way, send] of [
+  ['the engine’s own drop', () => js(`(() => {
+    const data = new DataTransfer();
+    const holder = document.createElement('div');
+    holder.appendChild(getSelection().getRangeAt(0).cloneContents());
+    data.setData('text/html', holder.innerHTML);
+    data.setData('text/plain', getSelection().toString());
+    const tab = document.querySelector('.tab.darlings');
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    fire(${BODY}.children[1], 'dragstart');
+    fire(tab, 'dragover');
+    fire(tab, 'drop');
+    fire(${BODY}, 'dragend');
+  })()`)],
+  ['its shortcut', () => {
+    for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'D', modifiers: ['shift', process.platform === 'darwin' ? 'meta' : 'control'] });
+  }]
+]) {
+  test(`a paragraph sent to Darlings by ${way} leaves vim moving, with the page as it is`, async () => {
+    await page('<p>one</p><p>two</p><p>three</p>', 1);
+    const had = await js('darlings.length');
+    await press('V');
+    await send();
+    await until(`darlings.length === ${had + 1}`, 'the paragraph in Darlings');
+    await tick(40);
+    await settled();
+    assert.equal(await js('darlings[0].text'), 'two');
+    assert.equal(await js('vim.mode'), 'n');
+    assert.equal(await js(`document.getElementById('vim-mode').textContent`), 'NORMAL');
+    assert.deepEqual(await js('vimPages.get(vim.key)'), ['one', 'three']);
+    await press('ggdd');
+    assert.deepEqual(await lines(), ['three']);
+  });
+}
+
+test('a caret moved and back before Neovim answers is where the next command works', async () => {
+  await page('<p>one</p><p>two</p><p>three</p>', 2);
+  await tick(60);
+  await settled();
+  await js(`(() => {
+    const go = (i) => { getSelection().collapse(vimRows()[i].firstChild, 0); vimPointed(); };
+    go(0);
+    go(2);
+  })()`);
+  await settled();
+  await press('dd');
+  assert.deepEqual(await lines(), ['one', 'two']);
+});
+
+// A *** is no place to write: the caret must not be left in one (#595)
+for (const [where, before, after, caret, typed] of [
+  ['last in its chapter, after a ***', '<p>one</p><p class="scene-break">***</p>', '', [2, 0], ['one', '***', 'New']],
+  ['between two ***', '<p>one</p><p class="scene-break">***</p>', '<p class="scene-break">***</p><p>three</p>', [2, 0], ['one', '***', 'New', '***', 'three']],
+  ['between a *** and an existing blank line', '<p>one</p><p class="scene-break">***</p>', '<p><br></p><p>three</p>', [2, 0], ['one', '***', 'New', 'three']],
+  ['first in its chapter, before a ***', '', '<p class="scene-break">***</p><p>three</p>', [0, 0], ['New', '***', 'three']],
+  ['between a *** and prose', '<p>one</p><p class="scene-break">***</p>', '<p>three</p>', [2, 0], ['one', '***', 'Newthree']]
+]) {
+  test(`a paragraph sent to Darlings from ${where}: the caret is where words go, and it comes back whole`, async () => {
+    const all = before + '<p>two</p>' + after;
+    const cut = async () => {
+      await page(all, caret[0]);
+      await tick(60);
+      await settled();
+      const had = await js('darlings.length');
+      await press('V');
+      for (const type of ['keyDown', 'keyUp']) wc.sendInputEvent({ type, keyCode: 'D', modifiers: ['shift', process.platform === 'darwin' ? 'meta' : 'control'] });
+      await until(`darlings.length === ${had + 1}`, 'the paragraph in Darlings');
+      await tick(40);
+      await settled();
+      assert.equal(await js('darlings[0].text'), 'two');
+    };
+    await cut();
+    assert.deepEqual(await at(), caret);
+    await press('iNew<Esc>');
+    assert.deepEqual(await lines(), typed);
+    assert.equal(await js(`${BODY}.querySelectorAll('.scene-break').length`), all.split('scene-break').length - 1);
+    await cut();
+    await js('restoreDarling(darlings[0].id)');
+    await tick(100);
+    await settled();
+    assert.equal(await html(), all);
+  });
+}
+
+test('restoring the first letters after a *** keeps them in the same paragraph', async () => {
+  const all = '<p>one</p><p class="scene-break">***</p><p>Sunlight</p>';
+  await page(all, 2);
+  await press('vll');
+  await js('darlingFromKeyboard()');
+  await settled();
+  assert.equal(await js('darlings[0].text'), 'Sun');
+  await js('restoreDarling(darlings[0].id)');
+  await settled();
+  assert.equal(await html(), all);
+});
+
 test('dw, ., u and Ctrl-R', async () => {
   await page('<p>one two three four</p><p>next</p>');
   await press('dw');

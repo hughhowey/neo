@@ -139,8 +139,9 @@ end
 -- back to plain moving, whatever was going on
 local function rest()
   local mode = api.nvim_get_mode().mode
+  -- (left at once: keys sent for it would come after, and end the next selection)
+  if mode:match('^[vV\22]') then return vim.cmd('normal! \27') end
   if mode:sub(1, 1) ~= 'n' or mode:sub(1, 2) == 'no' then api.nvim_input('<C-\\><C-n>') vim.cmd('stopinsert') end
-  if mode:match('^[vV\22]') then vim.cmd('normal! \27') end
 end
 
 -- a new insert there: i, or a after a line's last letter
