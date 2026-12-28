@@ -1,7 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "ignorePatterns": [
-    "print/**"
+    "print/**",
+    "vim/nvim/**"
   ],
   "plugins": [
     "import",
@@ -225,7 +226,8 @@
   "overrides": [
     {
       "files": [
-        "app/**"
+        "app/**",
+        "pocket/www/pocket-vim.js"
       ],
       "rules": {
         "no-unused-vars": "off",

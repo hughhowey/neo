@@ -3397,14 +3397,8 @@ function setPressAndHold(on) {
   sendToWindow({ type: 'pressHold', value: on });
   try { buildMenu(); } catch (err) { logError('menu', err); }
 }
-// View → Vim Keys shows whether they're on
-let vimState = false;
-ipcMain.on('vim:state', (_e, on) => {
-  on = !!on;
-  if (on === vimState) return;
-  vimState = on;
-  try { buildMenu(); } catch (err) { logError('menu', err); }
-});
+// Vim keys: Neovim, in a process of its own
+require('./vim/host')({ ipcMain, utilityProcess, logError });
 // View → Interface Size shows its choice, a tenth between 90% and 300%
 let uiZoomState = 1;
 ipcMain.on('uizoom:state', (_e, z) => {

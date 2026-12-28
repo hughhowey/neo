@@ -1702,4 +1702,4 @@ async function backToShelf() {
   spReportState();
   renderShelves();
 }
-$('#back-to-shelf').onclick = backToShelf;
+$('#back-to-shelf').onclick = () => vimThen(backToShelf);

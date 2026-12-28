@@ -25,10 +25,10 @@ const copyDir = (from, to) => {
   fs.cpSync(from, to, { recursive: true });
 };
 
-const { APP_FILES } = require('./app-files');
+const { APP_FILES, POCKET_FILES } = require('./app-files');
 fs.rmSync(path.join(www, 'app'), { recursive: true, force: true });
 fs.rmSync(path.join(www, 'app.js'), { force: true }); // from before the window was split
-for (const f of [...APP_FILES, 'covers.js', 'styles.css', 'i18n.js']) copy(path.join(root, f), path.join(www, f));
+for (const f of [...APP_FILES.filter((f) => POCKET_FILES.includes(f)), 'covers.js', 'styles.css', 'i18n.js']) copy(path.join(root, f), path.join(www, f));
 copy(path.join(mods, 'jszip', 'dist', 'jszip.min.js'), path.join(www, 'jszip.min.js'));
 copyDir(path.join(root, 'fonts'), path.join(www, 'fonts'));
 copyDir(path.join(root, 'locales'), path.join(www, 'locales'));

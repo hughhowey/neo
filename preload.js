@@ -78,7 +78,13 @@ contextBridge.exposeInMainWorld('neo', {
   pagesState: (st) => ipcRenderer.send('pages:state', st),
   pageWidthState: (v) => ipcRenderer.send('pagewidth:state', v),
   pressHold: () => ipcRenderer.sendSync('pressHold:get'),
-  vimState: (on) => ipcRenderer.send('vim:state', on),
+  // vim keys: Neovim, in a process of its own (app/vim.js)
+  vim: {
+    start: (life) => ipcRenderer.send('vim:start', life),
+    stop: () => ipcRenderer.send('vim:stop'),
+    send: (m) => ipcRenderer.send('vim:in', m),
+    listen: (cb) => ipcRenderer.on('vim:out', (_e, m) => cb(m))
+  },
   uiZoomState: (z) => ipcRenderer.send('uizoom:state', z),
   // interface language, fetched once before the page's scripts run
   i18n: ipcRenderer.sendSync('i18n:get'),

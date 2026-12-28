@@ -1,0 +1,2 @@
+# Neovim's build, kept byte for byte (scripts/fetch-neovim.js)
+vim/nvim/nvim.* -text -diff linguist-vendored

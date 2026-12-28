@@ -20,4 +20,8 @@ function appSource() {
   return APP_FILES.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
 }
 
-module.exports = { APP_FILES, appSource };
+// Pocket's page: the same files, but for the vim keys. The desktop's are
+// Neovim's (vim/), which a phone can't run, so Pocket has a few of its own.
+const POCKET_FILES = APP_FILES.map((f) => (f === 'app/vim.js' ? 'pocket-vim.js' : f));
+
+module.exports = { APP_FILES, POCKET_FILES, appSource };

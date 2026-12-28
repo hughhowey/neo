@@ -193,12 +193,12 @@ function findDarlingPosition(body, d) {
 
 // The one move shared by drag-to-tab and ⌘⇧D: the cut point is remembered by its surroundings —
 // no markers in the WIP itself.
-async function moveSelectionToDarlings(html, text) {
+async function moveSelectionToDarlings(html, text, manuscriptRange = null) {
   if (!text || !text.trim() || !book) return;
   const sel = window.getSelection();
   // the live selection if it survived the drag, else the one saved at dragstart
   const live = sel.rangeCount && !sel.isCollapsed ? sel.getRangeAt(0) : null;
-  const range = live || draggedRange;
+  const range = manuscriptRange || live || draggedRange;
   draggedRange = null;
   const srcChapter = range
     ? range.startContainer.parentElement?.closest?.('.chapter')
@@ -212,19 +212,41 @@ async function moveSelectionToDarlings(html, text) {
 
   let anchorPrefix = null;
   let anchorSuffix = null;
+  let breakAnchor;
   if (range) {
     const startNode = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer;
     const startBlock = startNode && startNode.closest ? startNode.closest('p') : null;
+    const endNode = range.endContainer.nodeType === Node.TEXT_NODE ? range.endContainer.parentElement : range.endContainer;
+    const endBlock = endNode && endNode.closest ? endNode.closest('p') : null;
     range.deleteContents();
     // a whole paragraph dragged away leaves its empty shell behind: remove it
-    // and park the caret at the end of the paragraph before (or start of after)
+    // and park the caret at the end of the paragraph before (or start of after).
+    // A *** is no place to write: with nothing else beside it, the empty
+    // paragraph stays, for the caret
     if (startBlock && !startBlock.textContent.trim() && !startBlock.querySelector('span')
-        && startBlock.parentElement && startBlock.parentElement.children.length > 1) {
-      const prev = startBlock.previousElementSibling;
-      const next = startBlock.nextElementSibling;
-      startBlock.remove();
-      if (prev) { range.selectNodeContents(prev); range.collapse(false); }
-      else if (next) { range.selectNodeContents(next); range.collapse(true); }
+        && startBlock.parentElement && (manuscriptRange || startBlock.parentElement.children.length > 1)) {
+      const prose = (p) => (p && !p.classList.contains('scene-break') ? p : null);
+      const prev = prose(startBlock.previousElementSibling);
+      const next = prose(startBlock.nextElementSibling);
+      if (prev || next) startBlock.remove();
+      else {
+        startBlock.classList.remove('scene-break');
+        startBlock.innerHTML = '<br>';
+        breakAnchor = 'blank';
+      }
+      range.selectNodeContents(prev || next || startBlock);
+      range.collapse(!prev);
+    } else if (startBlock && endBlock && endBlock !== startBlock && startBlock.nextElementSibling === endBlock) {
+      // Cut from inside one paragraph to inside another: the engine leaves the
+      // range between the two. The cut point is the end of the first, and
+      // Restore joins the passage's ends to both.
+      breakAnchor = 'split';
+      range.selectNodeContents(startBlock);
+      range.collapse(false);
+    } else if (startBlock?.previousElementSibling?.classList.contains('scene-break')) {
+      // The start of the remaining paragraph and the end of *** have
+      // the same text position. A cut within the paragraph stays inline.
+      breakAnchor = 'inline';
     }
     sel.removeAllRanges(); sel.addRange(range);
     const r = range;
@@ -247,11 +269,14 @@ async function moveSelectionToDarlings(html, text) {
       wordCache[chId] = null;
     }
   }
+  vimPointed(); // (a drop or a shortcut: nothing else says the page changed)
 
   // Chromium's drag html carries inline font/colour/background styles;
   // keep only the prose (paragraphs when the drag spanned more than one)
-  let cleanHtml = null;
-  if (html) {
+  // A Vim range already carries the manuscript's own HTML, including
+  // paragraph kinds, footnotes and spaces at either end of the cut.
+  let cleanHtml = manuscriptRange ? html : null;
+  if (!manuscriptRange && html) {
     const cleaned = cleanPasteHtml(html);
     cleanHtml = /\n/.test(text.trim()) && !/<p[\s>]/i.test(cleaned) ? '<p>' + cleaned + '</p>' : cleaned;
   }
@@ -263,6 +288,7 @@ async function moveSelectionToDarlings(html, text) {
     chapterLabel: chIdx >= 0 ? chapterName(chId) : t('Manuscript'),
     anchorPrefix,
     anchorSuffix,
+    ...(breakAnchor ? { breakAnchor } : {}),
     date: new Date().toISOString()
   });
   // Darlings first; the chapter without the passage is saved only once the
@@ -417,25 +443,29 @@ function switchTab(name) {
     const bookId = book.id;
     const load = ++auxLoad;
     const kind = notesKind(notesPage);
-    auxEditor.contentEditable = 'false';
-    auxEditor.dataset.kind = '';
-    auxEditor.dataset.book = '';
-    auxEditor.dataset.ph = notesPage === 'book' ? '' : t('Notes for this chapter');
-    const pending = auxPending[bookId + '/' + kind];
-    (pending ? Promise.resolve(pending.html) : auxRead(bookId, kind)).then((html) => {
-      if (load !== auxLoad || !book || book.id !== bookId || currentTab !== name || notesKind(notesPage) !== kind) return;
-      auxEditor.innerHTML = html || '';
-      auxEditor.dataset.kind = kind;
-      auxEditor.dataset.book = bookId;
-      auxEditor.contentEditable = 'true';
-      auxEditor.focus({ preventScroll: true });
-      returnTo();
-      findHere();
-      vimRest();
-    }, (err) => {
+    vimThen(() => {
       if (load !== auxLoad) return;
-      window.neo.logError('notes read: ' + (err && err.message || err));
-      toast(t('NEO couldn’t read this page from disk'));
+      flushAux(); // (what vim keys still had to do there)
+      auxEditor.contentEditable = 'false';
+      auxEditor.dataset.kind = '';
+      auxEditor.dataset.book = '';
+      auxEditor.dataset.ph = notesPage === 'book' ? '' : t('Notes for this chapter');
+      const pending = auxPending[bookId + '/' + kind];
+      (pending ? Promise.resolve(pending.html) : auxRead(bookId, kind)).then((html) => {
+        if (load !== auxLoad || !book || book.id !== bookId || currentTab !== name || notesKind(notesPage) !== kind) return;
+        auxEditor.innerHTML = html || '';
+        auxEditor.dataset.kind = kind;
+        auxEditor.dataset.book = bookId;
+        auxEditor.contentEditable = 'true';
+        auxEditor.focus({ preventScroll: true });
+        returnTo();
+        findHere();
+        vimRest();
+      }, (err) => {
+        if (load !== auxLoad) return;
+        window.neo.logError('notes read: ' + (err && err.message || err));
+        toast(t('NEO couldn’t read this page from disk'));
+      });
     });
   }
 }
