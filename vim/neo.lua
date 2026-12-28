@@ -295,7 +295,7 @@ function NEO.state()
   local pos = api.nvim_win_get_cursor(0)
   if buf then vim.bo[buf].modified = false end
   tell_changes()
-  local s = { key = current, mode = mode, line = pos[1] - 1, col = units(line_at(pos[1] - 1), pos[2]), change = fn.changenr() }
+  local s = { key = current, mode = mode, line = pos[1] - 1, col = units(line_at(pos[1] - 1), pos[2]), change = fn.changenr(), ruler = vim.o.ruler }
   if mode:match('^[vV\22]') then
     local v = fn.getpos('v')
     s.from = { v[2] - 1, units(line_at(v[2] - 1), v[3] - 1) }

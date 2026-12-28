@@ -1547,10 +1547,14 @@ body.carrying, body.carrying * { cursor: grabbing !important; } /* words on thei
 #zoom-control button:hover, #zoom-control:hover { color: #ddd; }
 
 /* --- Vim mode: its mode in the bottom bar, its command line over it --- */
-#vim-mode { flex: none; width: 19ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: #b4b0a6; font: 11px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; }
-/* the bar is as faint as ever, but for the mode */
-#bottombar:has(#vim-mode:not([hidden])) { opacity: 1; }
-body:not(.bright) #bottombar:not(:hover, .attn, :has(:focus-visible)):has(#vim-mode:not([hidden])) :is(#back-to-shelf, #tabs, #counters) { opacity: 0.35; }
+/* one width whatever it says, so nothing beside it moves. The line stands at
+   its right end; when the mode and its keys need the room, the line wraps out
+   of sight */
+#vim-state { flex: none; width: 19ch; height: 16px; overflow: hidden; display: flex; flex-wrap: wrap; column-gap: 1ch; color: #b4b0a6; font: 11px/16px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
+#vim-mode { flex: 1 0 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* the bar is as faint as ever, but for the mode and the line */
+#bottombar:has(#vim-state:not([hidden])) { opacity: 1; }
+body:not(.bright) #bottombar:not(:hover, .attn, :has(:focus-visible)):has(#vim-state:not([hidden])) :is(#back-to-shelf, #tabs, #counters) { opacity: 0.35; }
 #vim-says {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 81; min-height: 40px; box-sizing: border-box; padding: 11px 16px;
   background: var(--bg); border-top: 1px solid #262626; color: #cfcac0; font: 12px/18px 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
@@ -1559,7 +1563,7 @@ body:not(.bright) #bottombar:not(:hover, .attn, :has(:focus-visible)):has(#vim-m
 #vim-says.tall { bottom: 40px; max-height: 40vh; overflow: auto; }
 #vim-says .vim-error { color: #e08a7a; }
 #vim-says .vim-caret { background: var(--accent); color: #1a1a1a; }
-body.light #vim-mode { color: #5a564e; }
+body.light #vim-state { color: #5a564e; }
 body.light #vim-says { color: #2b2926; border-top-color: #dcd8d0; }
 body.light #vim-says .vim-error { color: #a83a2a; }
 body.light #vim-says .vim-caret { color: #fff; }

@@ -38,6 +38,7 @@ const vim = {
   run: '', runAt: 0, runPlace: null, // the last keys typed, for those, and where
   now: null, change: null, rested: null, // the number undo has for Neovim's text, for the page's, and for the page last remembered
   goal: null, // where j and k aim on the line
+  line: 0, // the line the bar shows, from 1 (0: none, as `set noruler` has it)
   status: { command: null, messages: [], mode: '', keys: '' },
   startedAt: 0
 };
@@ -72,7 +73,7 @@ function startVim() {
 }
 function vimForget() {
   const ends = vim.held.filter((h) => h.go);
-  Object.assign(vim, { ed: null, key: '', mode: 'n', sent: 0, done: 0, waiting: 0, held: [], base: null, now: null, change: null, rested: null, placed: '', stood: '', run: '', goal: null, status: { command: null, messages: [], mode: '', keys: '' } });
+  Object.assign(vim, { ed: null, key: '', mode: 'n', sent: 0, done: 0, waiting: 0, held: [], base: null, now: null, change: null, rested: null, placed: '', stood: '', run: '', goal: null, line: 0, status: { command: null, messages: [], mode: '', keys: '' } });
   vimPages.clear();
   vimPast.clear();
   vimEdits.clear();
@@ -553,7 +554,7 @@ function vimOpenNow(ed, key, rest) {
   if (ed !== vim.ed) vimWatch(ed);
   const writing = !rest && vimWriting();
   const now = vimLines();
-  if (vim.key !== key) vimElsewhere.stale = true;
+  if (vim.key !== key) { vimElsewhere.stale = true; vim.line = 0; }
   vim.key = key;
   vim.change = null;
   for (const map of [vimPages, vimPast, vimEdits]) for (const other of [...map.keys()]) if (!other.startsWith(key.split('/')[0] + '/')) map.delete(other);
@@ -1011,6 +1012,7 @@ function vimSettle(s) {
   const was = vim.mode;
   vim.mode = s.mode;
   vim.at = [s.line, s.col];
+  vim.line = s.ruler ? s.line + 1 : 0;
   vim.now = s.change;
   // the page changed under it meanwhile (a menu, another device): it's right
   const here = document.activeElement === vim.ed;
@@ -1287,8 +1289,11 @@ function vimShow() {
   const label = $('#vim-mode');
   const bar = $('#vim-says');
   const { command, messages, mode, keys } = vim.status;
-  label.hidden = !on;
+  $('#vim-state').hidden = !on;
   setText(label, here ? [mode.replace(/-- (.*?) --/, '$1 ').trim() || 'NORMAL', keys].join(' ').trim() : '');
+  // The line, as the command that comes back to it. Not while writing: nothing
+  // ticks beside the words, and Neovim hears of new paragraphs only at Esc
+  setText($('#vim-line'), here && !vimWriting() && vim.line ? ':' + vim.line : '');
   bar.hidden = !on || !(command || messages.length);
   if (bar.hidden) return;
   if (command) {
@@ -1475,6 +1480,8 @@ document.addEventListener('focusin', (e) => {
   if (ed) setTimeout(() => { if (vimEnabled && vim.up && document.activeElement === ed && ed.isContentEditable) vimOpen(ed); }, 0);
   vimShow();
 });
+// (gone to a title, the contents or a button: the bar has no line to show)
+document.addEventListener('focusout', () => { if (vimEnabled && vim.up) vimShow(); });
 document.addEventListener('mouseup', () => {
   if (vimEnabled && vim.up) setTimeout(() => { if (vim.ed && document.activeElement === vim.ed) vimPointed(); }, 0);
 });

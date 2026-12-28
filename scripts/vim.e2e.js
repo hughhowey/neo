@@ -102,6 +102,48 @@ test('a book opens moving, with the mode in the status bar, and no letter types'
   assert.deepEqual(await at(), [0, 1]);
 });
 
+test('the bar says which line it is, and nothing in it moves', async () => {
+  const line = () => js(`document.getElementById('vim-line').textContent`);
+  const seen = () => js(`(() => { const [a, b] = ['vim-state', 'vim-line'].map((id) => document.getElementById(id).getBoundingClientRect()); return b.width > 0 && b.top < a.bottom; })()`);
+  const places = () => js(`JSON.stringify([...document.querySelectorAll('#vim-state, #tabs')].map((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.top, r.bottom]; }))`);
+  await page('<p>one two</p>' + '<p>more</p>'.repeat(1199));
+  assert.equal(await line(), ':1');
+  const still = await places();
+  for (const [keys, says] of [['G', ':1200'], [':9<CR>', ':9'], ['5j', ':14'], ['V', ':14'], ['<Esc>', ':14'], ['i', ''], ['<Esc>', ':14'], ['gg', ':1']]) {
+    await press(keys);
+    assert.equal(await line(), says, keys);
+    assert.equal(await places(), still, keys);
+    if (says) assert.equal(await seen(), true, keys);
+  }
+  // new paragraphs count once they're written
+  await press('oa<CR>b');
+  assert.equal(await line(), '');
+  await press('<Esc>');
+  assert.equal(await line(), ':3');
+  // a click
+  await js(`getSelection().collapse(vimRows()[6].firstChild, 1); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); 0`);
+  await tick(40);
+  await settled();
+  assert.equal(await line(), ':7');
+  // the mode comes first when there isn't room for both
+  await press('Gqa<C-v>');
+  assert.match(await js(`document.getElementById('vim-mode').textContent`), /VISUAL BLOCK.*recording/);
+  assert.equal(await seen(), false);
+  assert.equal(await places(), still);
+  await press('<Esc>q');
+  assert.equal(await seen(), true);
+  await press(':set noruler<CR>');
+  assert.equal(await line(), '');
+  await press(':set ruler<CR>');
+  assert.equal(await line(), ':1202');
+  // away from the page there's no line to be on
+  await js(`document.activeElement.blur()`);
+  assert.equal(await line(), '');
+  await js(`${BODY}.focus()`);
+  await tick(40);
+  await settled();
+});
+
 test('dw, ., u and Ctrl-R', async () => {
   await page('<p>one two three four</p><p>next</p>');
   await press('dw');
@@ -950,6 +992,8 @@ test('the whole manuscript is searchable, even before visiting the next chapter'
   await manuscript(a, b);
   await js('startVim()');
   await until('vim.up && vim.ed && !vimBusy()', 'a fresh manuscript');
+  await press('G');
+  assert.equal(await js(`document.getElementById('vim-line').textContent`), ':4', 'lines are counted through the book');
   await press('ggma/amber<CR>');
   assert.deepEqual(await at(), [1, 0]);
   await press('n');
@@ -1171,7 +1215,7 @@ test('Neovim gone: the page still types, and it comes back', async () => {
 test('turned off, it is gone: no process, no bar, and letters type', async () => {
   await js(`setFeature('vim', false)`);
   await tick(100);
-  assert.equal(await js(`document.getElementById('vim-mode').hidden`), true);
+  assert.equal(await js(`document.getElementById('vim-state').hidden`), true);
   const running = () => app.getAppMetrics().filter((m) => m.name === 'NEO vim' || m.serviceName === 'NEO vim').length;
   await tick(300);
   assert.equal(running(), 0);

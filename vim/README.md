@@ -47,7 +47,7 @@ Each chapter still has its own file. Joining across an edge puts the joined para
 
 - The vimrc is looked for where Neovim and then Vim keep it (`vim/config.js`). Its folder is copied into Neovim's memory: Neovim can't reach the disk, other programs or the network. A vimrc that ends Neovim or never finishes is skipped, and the writer told. `g:neo` is 1 in NEO.
 - `neo.lua` runs before the vimrc, so its keys are defaults the vimrc can change; `plain()` holds the few options NEO needs as they are.
-- The mode stands in the bottom bar (`#vim-mode`); a command, or what vim says to it, covers the bar until the next key (`#vim-says`, `vimShow`).
+- The mode stands in the bottom bar (`#vim-mode`), and at the end of the same space the line, counted through the book (`#vim-line`; a paragraph is a line). It's empty while writing, gives way when the mode and its keys need the room, and goes with `set noruler`. A command, or what vim says to it, covers the bar until the next key (`#vim-says`, `vimShow`).
 - Pocket can't run it: `pocket/www/pocket-vim.js`, a few keys of NEO's own, stands in for `app/vim.js`.
 
 ## Tests
